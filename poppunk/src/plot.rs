@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use log::warn;
 use std::path::{Path, PathBuf};
 
@@ -112,26 +112,23 @@ plt.savefig(out_path); plt.close()
 fn write_f32_data(data: &ndarray::ArrayView2<f32>, path: &Path) -> Result<()> {
     let slice = data
         .as_slice()
-        .ok_or_else(|| anyhow::anyhow!("distance array not contiguous"))?;
-    let bytes: &[u8] = unsafe {
-        std::slice::from_raw_parts(slice.as_ptr() as *const u8, slice.len() * 4)
-    };
+        .ok_or_else(|| anyhow!("distance array not contiguous"))?;
+    let bytes: &[u8] =
+        unsafe { std::slice::from_raw_parts(slice.as_ptr() as *const u8, slice.len() * 4) };
     std::fs::write(path, bytes)?;
     Ok(())
 }
 
 fn write_f32_slice(data: &[f32], path: &Path) -> Result<()> {
-    let bytes: &[u8] = unsafe {
-        std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 4)
-    };
+    let bytes: &[u8] =
+        unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, data.len() * 4) };
     std::fs::write(path, bytes)?;
     Ok(())
 }
 
 fn write_i8_data(labels: &[i8], path: &Path) -> Result<()> {
-    let bytes: &[u8] = unsafe {
-        std::slice::from_raw_parts(labels.as_ptr() as *const u8, labels.len())
-    };
+    let bytes: &[u8] =
+        unsafe { std::slice::from_raw_parts(labels.as_ptr() as *const u8, labels.len()) };
     std::fs::write(path, bytes)?;
     Ok(())
 }
@@ -162,20 +159,12 @@ fn tmp_path(stem: &str) -> PathBuf {
 // ── Public plot functions ────────────────────────────────────────────────────
 
 /// Plot distance distribution scatter (+ KDE contours). Output: `<prefix>_distanceDistribution.png`
-pub fn plot_scatter(
-    dist_mat: &DistanceMatrix,
-    out_prefix: &Path,
-    title: &str,
-    python_path: &str,
-) {
+pub fn plot_scatter(dist_mat: &DistanceMatrix, out_prefix: &Path, title: &str, python_path: &str) {
     if dist_mat.n_pairs() < 2 {
         return;
     }
     let data_path = tmp_path("scatter_data");
-    let out_path = format!(
-        "{}_distanceDistribution.png",
-        out_prefix.to_string_lossy()
-    );
+    let out_path = format!("{}_distanceDistribution.png", out_prefix.to_string_lossy());
     if write_f32_data(&dist_mat.data.view(), &data_path).is_err() {
         warn!("Plotting: failed to write temp data file");
         return;
@@ -183,11 +172,7 @@ pub fn plot_scatter(
     try_python(
         python_path,
         SCATTER_SCRIPT,
-        &[
-            data_path.to_str().unwrap_or(""),
-            &out_path,
-            title,
-        ],
+        &[data_path.to_str().unwrap_or(""), &out_path, title],
     );
     let _ = std::fs::remove_file(&data_path);
 }
@@ -274,10 +259,7 @@ pub fn plot_lineage(rank: usize, dists: &[f32], out_prefix: &Path, python_path: 
         return;
     }
     let data_path = tmp_path(&format!("lin_rank{rank}"));
-    let out_path = format!(
-        "{}_rank_{rank}_histogram.png",
-        out_prefix.to_string_lossy()
-    );
+    let out_path = format!("{}_rank_{rank}_histogram.png", out_prefix.to_string_lossy());
     if write_f32_slice(dists, &data_path).is_err() {
         warn!("Plotting: failed to write temp data file");
         return;
@@ -295,23 +277,23 @@ pub fn plot_lineage(rank: usize, dists: &[f32], out_prefix: &Path, python_path: 
 }
 
 /// Plot refined model scatter + boundary line. Output: `<prefix>.png`
-pub fn plot_refine(
-    dist_mat: &DistanceMatrix,
-    assignments: &[i8],
-    x_max: f32,
-    y_max: f32,
-    slope: i32,
-    within_label: i8,
-    out_prefix: &Path,
-    title: &str,
-    python_path: &str,
-) {
+pub struct RefinePlotOptions<'a> {
+    pub x_max: f32,
+    pub y_max: f32,
+    pub slope: i32,
+    pub within_label: i8,
+    pub out_prefix: &'a Path,
+    pub title: &'a str,
+    pub python_path: &'a str,
+}
+
+pub fn plot_refine(dist_mat: &DistanceMatrix, assignments: &[i8], options: &RefinePlotOptions<'_>) {
     if dist_mat.n_pairs() < 2 {
         return;
     }
     let data_path = tmp_path("ref_data");
     let label_path = tmp_path("ref_labels");
-    let out_path = format!("{}.png", out_prefix.to_string_lossy());
+    let out_path = format!("{}.png", options.out_prefix.to_string_lossy());
     if write_f32_data(&dist_mat.data.view(), &data_path).is_err()
         || write_i8_data(assignments, &label_path).is_err()
     {
@@ -321,17 +303,17 @@ pub fn plot_refine(
         return;
     }
     try_python(
-        python_path,
+        options.python_path,
         REFINE_SCRIPT,
         &[
             data_path.to_str().unwrap_or(""),
             label_path.to_str().unwrap_or(""),
-            &x_max.to_string(),
-            &y_max.to_string(),
-            &slope.to_string(),
-            &within_label.to_string(),
+            &options.x_max.to_string(),
+            &options.y_max.to_string(),
+            &options.slope.to_string(),
+            &options.within_label.to_string(),
             &out_path,
-            title,
+            options.title,
         ],
     );
     let _ = std::fs::remove_file(&data_path);

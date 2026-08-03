@@ -1,3 +1,4 @@
+use anyhow::anyhow;
 use anyhow::Result;
 use ndarray::Array2;
 use serde::{Deserialize, Serialize};
@@ -227,148 +228,143 @@ pub fn fit_dbscan(
             .build();
 
         let clusterer = Hdbscan::new(&scaled, hyper_params);
-        match clusterer.cluster() {
-            Ok(labels) => {
-                let unique_labels: std::collections::HashSet<i32> =
-                    labels.iter().filter(|&&l| l >= 0).cloned().collect();
-                let n_clusters = unique_labels.len();
-                if n_clusters > 1 && n_clusters <= max_num_clusters {
-                    let max_label = labels.iter().cloned().max().unwrap_or(-1);
-                    if max_label < 0 {
-                        min_cluster_size /= 2;
-                        continue;
+        if let Ok(labels) = clusterer.cluster() {
+            let unique_labels: std::collections::HashSet<i32> =
+                labels.iter().filter(|&&l| l >= 0).cloned().collect();
+            let n_clusters = unique_labels.len();
+            if n_clusters > 1 && n_clusters <= max_num_clusters {
+                let max_label = labels.iter().cloned().max().unwrap_or(-1);
+                if max_label < 0 {
+                    min_cluster_size /= 2;
+                    continue;
+                }
+                let nc = (max_label + 1) as usize;
+                let mut means = vec![[0f64; 2]; nc];
+                let mut mins = vec![[f64::INFINITY; 2]; nc];
+                let mut maxs = vec![[f64::NEG_INFINITY; 2]; nc];
+                let mut counts = vec![0usize; nc];
+
+                for (i, &label) in labels.iter().enumerate() {
+                    if label >= 0 {
+                        let l = label as usize;
+                        let x = scaled[i][0];
+                        let y = scaled[i][1];
+                        means[l][0] += x;
+                        means[l][1] += y;
+                        mins[l][0] = mins[l][0].min(x);
+                        mins[l][1] = mins[l][1].min(y);
+                        maxs[l][0] = maxs[l][0].max(x);
+                        maxs[l][1] = maxs[l][1].max(y);
+                        counts[l] += 1;
                     }
-                    let nc = (max_label + 1) as usize;
-                    let mut means = vec![[0f64; 2]; nc];
-                    let mut mins = vec![[f64::INFINITY; 2]; nc];
-                    let mut maxs = vec![[f64::NEG_INFINITY; 2]; nc];
-                    let mut counts = vec![0usize; nc];
-
-                    for (i, &label) in labels.iter().enumerate() {
-                        if label >= 0 {
-                            let l = label as usize;
-                            let x = scaled[i][0];
-                            let y = scaled[i][1];
-                            means[l][0] += x;
-                            means[l][1] += y;
-                            mins[l][0] = mins[l][0].min(x);
-                            mins[l][1] = mins[l][1].min(y);
-                            maxs[l][0] = maxs[l][0].max(x);
-                            maxs[l][1] = maxs[l][1].max(y);
-                            counts[l] += 1;
-                        }
+                }
+                for l in 0..nc {
+                    if counts[l] > 0 {
+                        means[l][0] /= counts[l] as f64;
+                        means[l][1] /= counts[l] as f64;
                     }
-                    for l in 0..nc {
-                        if counts[l] > 0 {
-                            means[l][0] /= counts[l] as f64;
-                            means[l][1] /= counts[l] as f64;
-                        }
-                    }
+                }
 
-                    // Find within label: cluster with mean closest to origin (in scaled space)
-                    let within_label = means
-                        .iter()
-                        .enumerate()
-                        .filter(|(l, _)| counts[*l] > 0)
-                        .min_by(|(_, a), (_, b)| {
-                            let da = a[0] * a[0] + a[1] * a[1];
-                            let db = b[0] * b[0] + b[1] * b[1];
-                            da.partial_cmp(&db).unwrap()
-                        })
-                        .map(|(l, _)| l as i32)
-                        .unwrap_or(0);
+                // Find within label: cluster with mean closest to origin (in scaled space)
+                let within_label = means
+                    .iter()
+                    .enumerate()
+                    .filter(|(l, _)| counts[*l] > 0)
+                    .min_by(|(_, a), (_, b)| {
+                        let da = a[0] * a[0] + a[1] * a[1];
+                        let db = b[0] * b[0] + b[1] * b[1];
+                        da.partial_cmp(&db).unwrap()
+                    })
+                    .map(|(l, _)| l as i32)
+                    .unwrap_or(0);
 
-                    // Find between label: most populous non-within, non-noise cluster
-                    let between_label = counts
-                        .iter()
-                        .enumerate()
-                        .filter(|(l, &cnt)| *l as i32 != within_label && cnt > 0)
-                        .max_by_key(|(_, &cnt)| cnt)
-                        .map(|(l, _)| l as i32)
-                        .unwrap_or(within_label + 1);
+                // Find between label: most populous non-within, non-noise cluster
+                let between_label = counts
+                    .iter()
+                    .enumerate()
+                    .filter(|(l, &cnt)| *l as i32 != within_label && cnt > 0)
+                    .max_by_key(|(_, &cnt)| cnt)
+                    .map(|(l, _)| l as i32)
+                    .unwrap_or(within_label + 1);
 
-                    let wi = within_label as usize;
-                    let bi = between_label as usize;
-                    if bi < nc {
-                        // Check distinctiveness in scaled space
-                        let distinct = mins[bi][0] > maxs[wi][0] || mins[bi][1] > maxs[wi][1];
-                        if distinct {
-                            // Store exemplars as cluster means scaled back to unscaled space
-                            let exemplars: Vec<[f32; 2]> = means
+                let wi = within_label as usize;
+                let bi = between_label as usize;
+                if bi < nc {
+                    // Check distinctiveness in scaled space
+                    let distinct = mins[bi][0] > maxs[wi][0] || mins[bi][1] > maxs[wi][1];
+                    if distinct {
+                        // Store exemplars as cluster means scaled back to unscaled space
+                        let exemplars: Vec<[f32; 2]> = means
+                            .iter()
+                            .map(|m| {
+                                [
+                                    (m[0] * scale_core as f64) as f32,
+                                    (m[1] * scale_acc as f64) as f32,
+                                ]
+                            })
+                            .collect();
+
+                        let model = DbscanModel {
+                            n_clusters,
+                            within_label_val: within_label,
+                            between_label_val: between_label,
+                            cluster_means: means,
+                            cluster_mins: mins,
+                            cluster_maxs: maxs,
+                            scale,
+                            exemplars,
+                        };
+
+                        // Build raw training labels for the FULL data.
+                        // When we did NOT subsample (the common case), labels[i]
+                        // maps directly to data.row(i), so we use them as-is:
+                        //   within_label → -1i8 (within-strain edge)
+                        //   anything else (other cluster OR noise -1) → 1i8
+                        // This matches Python's behaviour where noise pairs are
+                        // treated as between-strain.
+                        //
+                        // When we DID subsample, we don't have labels for all rows,
+                        // so fall back to nearest-exemplar (scaled space) for the
+                        // full data — acceptable for large databases.
+                        let train_labels: Vec<i8> = if data.nrows() <= max_samples {
+                            // No subsampling: labels[i] ↔ data.row(i)
+                            labels
                                 .iter()
-                                .map(|m| {
-                                    [
-                                        (m[0] * scale_core as f64) as f32,
-                                        (m[1] * scale_acc as f64) as f32,
-                                    ]
+                                .map(|&l| if l == within_label { -1i8 } else { 1i8 })
+                                .collect()
+                        } else {
+                            // Subsampled: use nearest-exemplar in scaled space
+                            data.outer_iter()
+                                .map(|row| {
+                                    let x_s = row[0] as f64 / scale_core as f64;
+                                    let y_s = row[1] as f64 / scale_acc as f64;
+                                    let nearest = model
+                                        .cluster_means
+                                        .iter()
+                                        .enumerate()
+                                        .min_by(|(_, a), (_, b)| {
+                                            let da = (x_s - a[0]).powi(2) + (y_s - a[1]).powi(2);
+                                            let db = (x_s - b[0]).powi(2) + (y_s - b[1]).powi(2);
+                                            da.partial_cmp(&db).unwrap()
+                                        })
+                                        .map(|(i, _)| i as i32)
+                                        .unwrap_or(-1);
+                                    if nearest == within_label {
+                                        -1i8
+                                    } else {
+                                        1i8
+                                    }
                                 })
-                                .collect();
+                                .collect()
+                        };
 
-                            let model = DbscanModel {
-                                n_clusters,
-                                within_label_val: within_label,
-                                between_label_val: between_label,
-                                cluster_means: means,
-                                cluster_mins: mins,
-                                cluster_maxs: maxs,
-                                scale,
-                                exemplars,
-                            };
-
-                            // Build raw training labels for the FULL data.
-                            // When we did NOT subsample (the common case), labels[i]
-                            // maps directly to data.row(i), so we use them as-is:
-                            //   within_label → -1i8 (within-strain edge)
-                            //   anything else (other cluster OR noise -1) → 1i8
-                            // This matches Python's behaviour where noise pairs are
-                            // treated as between-strain.
-                            //
-                            // When we DID subsample, we don't have labels for all rows,
-                            // so fall back to nearest-exemplar (scaled space) for the
-                            // full data — acceptable for large databases.
-                            let train_labels: Vec<i8> = if data.nrows() <= max_samples {
-                                // No subsampling: labels[i] ↔ data.row(i)
-                                labels
-                                    .iter()
-                                    .map(|&l| if l == within_label { -1i8 } else { 1i8 })
-                                    .collect()
-                            } else {
-                                // Subsampled: use nearest-exemplar in scaled space
-                                data.outer_iter()
-                                    .map(|row| {
-                                        let x_s = row[0] as f64 / scale_core as f64;
-                                        let y_s = row[1] as f64 / scale_acc as f64;
-                                        let nearest = model
-                                            .cluster_means
-                                            .iter()
-                                            .enumerate()
-                                            .min_by(|(_, a), (_, b)| {
-                                                let da = (x_s - a[0]).powi(2)
-                                                    + (y_s - a[1]).powi(2);
-                                                let db = (x_s - b[0]).powi(2)
-                                                    + (y_s - b[1]).powi(2);
-                                                da.partial_cmp(&db).unwrap()
-                                            })
-                                            .map(|(i, _)| i as i32)
-                                            .unwrap_or(-1);
-                                        if nearest == within_label {
-                                            -1i8
-                                        } else {
-                                            1i8
-                                        }
-                                    })
-                                    .collect()
-                            };
-
-                            result = Some((model, train_labels));
-                        }
+                        result = Some((model, train_labels));
                     }
                 }
             }
-            Err(_) => {}
         }
         min_cluster_size /= 2;
     }
 
-    result.ok_or_else(|| anyhow::anyhow!("Failed to find distinct clusters in this dataset"))
+    result.ok_or_else(|| anyhow!("Failed to find distinct clusters in this dataset"))
 }

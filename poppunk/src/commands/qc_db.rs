@@ -1,5 +1,6 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use log::info;
+use sketchlib::sketch::multisketch::MultiSketch;
 use std::collections::HashSet;
 
 use crate::distances::DistanceMatrix;
@@ -99,10 +100,7 @@ pub fn run(args: QcDbArgs) -> Result<()> {
             params.max_pi_dist, params.max_a_dist
         );
     }
-    info!(
-        "Using cutoff for core distances: {}",
-        params.max_pi_dist
-    );
+    info!("Using cutoff for core distances: {}", params.max_pi_dist);
     info!(
         "Using cutoff for accessory distances: {}",
         params.max_a_dist
@@ -128,6 +126,8 @@ pub fn run(args: QcDbArgs) -> Result<()> {
 
     let out_prefix = output.join(output.file_name().unwrap_or_default());
     std::fs::create_dir_all(output)?;
+    write_pruned_sketch_database(&db_prefix, &out_prefix.to_string_lossy(), &remove_names)?;
+    info!("Pruned sketch database written to {:?}", output);
     pruned.write(&out_prefix)?;
     info!("Pruned distance matrix written to {:?}", out_prefix);
 
@@ -143,6 +143,79 @@ pub fn run(args: QcDbArgs) -> Result<()> {
         }
         wtr.flush()?;
         info!("QC failure report written to {:?}", fail_path);
+    }
+
+    Ok(())
+}
+
+/// Write a sketch database matching the QC-pruned distance matrix.
+///
+/// `remove_genomes` must run before `remove_metadata`: it uses the original
+/// metadata indices to select records from the input `.skd` file. When QC is
+/// in-place, write both sketch files to a temporary prefix before replacing the
+/// originals so the input `.skd` is not truncated while it is being read.
+fn write_pruned_sketch_database(
+    input_prefix: &str,
+    output_prefix: &str,
+    remove_names: &HashSet<String>,
+) -> Result<()> {
+    let input_dir = std::path::Path::new(input_prefix)
+        .parent()
+        .ok_or_else(|| anyhow!("Input sketch prefix has no parent: {input_prefix}"))?;
+    let input_dir = std::fs::canonicalize(input_dir)?;
+    let output_dir = std::path::Path::new(output_prefix)
+        .parent()
+        .ok_or_else(|| anyhow!("Output sketch prefix has no parent: {output_prefix}"))?;
+    let output_dir = std::fs::canonicalize(output_dir)?;
+    let same_output = input_dir == output_dir
+        && std::path::Path::new(input_prefix).file_name()
+            == std::path::Path::new(output_prefix).file_name();
+
+    if same_output && remove_names.is_empty() {
+        return Ok(());
+    }
+
+    let mut ms = crate::sketch::reject_legacy_database(
+        MultiSketch::load_metadata(input_prefix)
+            .with_context(|| format!("Failed to load sketch metadata from {input_prefix}.skm"))?,
+        input_prefix,
+    )?;
+    let mut remove_ids: Vec<String> = remove_names.iter().cloned().collect();
+    remove_ids.sort();
+
+    let temp_dir = if same_output {
+        let dir = std::path::Path::new(output_prefix)
+            .parent()
+            .unwrap()
+            .join(format!(".poppunk-qc-tmp-{}", std::process::id()));
+        std::fs::create_dir(&dir)
+            .with_context(|| format!("Cannot create temporary QC directory {:?}", dir))?;
+        Some(dir)
+    } else {
+        None
+    };
+
+    let data_prefix = temp_dir
+        .as_ref()
+        .map(|dir| dir.join("database").to_string_lossy().into_owned())
+        .unwrap_or_else(|| output_prefix.to_string());
+
+    ms.remove_genomes(input_prefix, &data_prefix, &remove_ids)
+        .with_context(|| format!("Failed to write pruned sketch data to {data_prefix}.skd"))?;
+    ms.remove_metadata(&data_prefix, &remove_ids)
+        .with_context(|| format!("Failed to write pruned sketch metadata to {data_prefix}.skm"))?;
+
+    if let Some(dir) = temp_dir {
+        let temp_prefix = dir.join("database");
+        std::fs::rename(
+            temp_prefix.with_extension("skd"),
+            format!("{output_prefix}.skd"),
+        )?;
+        std::fs::rename(
+            temp_prefix.with_extension("skm"),
+            format!("{output_prefix}.skm"),
+        )?;
+        std::fs::remove_dir_all(dir)?;
     }
 
     Ok(())

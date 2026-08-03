@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use log::info;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -8,8 +8,8 @@ use crate::distances::DistanceMatrix;
 use crate::io::model_file::{load_representatives, save_representatives};
 use crate::models::load_model;
 use crate::network::{
-    assign_query_clusters, load_network, save_network,
-    select_representatives_fast, select_representatives_full, subgraph_induced_by,
+    assign_query_clusters, load_network, save_network, select_representatives_fast,
+    select_representatives_full, subgraph_induced_by,
 };
 
 pub fn run(args: UpdateDbArgs) -> Result<()> {
@@ -20,7 +20,7 @@ pub fn run(args: UpdateDbArgs) -> Result<()> {
 
     // Check overwrite
     if output.exists() && !args.overwrite {
-        anyhow::bail!(
+        bail!(
             "Output {:?} already exists. Use --overwrite to replace it.",
             output
         );
@@ -29,7 +29,7 @@ pub fn run(args: UpdateDbArgs) -> Result<()> {
 
     let out_name = output
         .file_name()
-        .ok_or_else(|| anyhow::anyhow!("Output path has no file name: {:?}", output))?
+        .ok_or_else(|| anyhow!("Output path has no file name: {:?}", output))?
         .to_string_lossy()
         .into_owned();
     let out_prefix = output.join(&out_name);
@@ -41,10 +41,18 @@ pub fn run(args: UpdateDbArgs) -> Result<()> {
         .ok();
 
     // Derive prefixes
-    let ref_name = ref_db.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let ref_name = ref_db
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     let ref_prefix = ref_db.join(&ref_name);
 
-    let query_name = query_db.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let query_name = query_db
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     let query_prefix = query_db.join(&query_name);
 
     // Step 1 — Validate sketch compatibility
@@ -56,9 +64,12 @@ pub fn run(args: UpdateDbArgs) -> Result<()> {
             .with_context(|| "Failed to load query sketch params")?;
 
     if ref_k_vals != query_k_vals || ref_sketch_size != query_sketch_size {
-        anyhow::bail!(
+        bail!(
             "Sketch parameters do not match: ref k={:?} size={}, query k={:?} size={}",
-            ref_k_vals, ref_sketch_size, query_k_vals, query_sketch_size
+            ref_k_vals,
+            ref_sketch_size,
+            query_k_vals,
+            query_sketch_size
         );
     }
 
@@ -108,16 +119,15 @@ pub fn run(args: UpdateDbArgs) -> Result<()> {
         .collect();
 
     // Step 6 — Add query nodes + qr edges to full graph
-    let mut query_node_indices: Vec<petgraph::graph::NodeIndex> =
-        Vec::with_capacity(n_query);
+    let mut query_node_indices: Vec<petgraph::graph::NodeIndex> = Vec::with_capacity(n_query);
     for q_name in &query_names {
         query_node_indices.push(extended_graph.add_node(q_name.clone()));
     }
 
-    for k in 0..qr_labels.len() {
-        if qr_labels[k] == within_label {
-            let q = k / n_rep;
-            let r = k % n_rep;
+    for (k, &label) in qr_labels.iter().enumerate() {
+        if label == within_label {
+            let r = k / n_query;
+            let q = k % n_query;
             let rep_name = &qr_dist.ref_names[r];
             if let Some(&rep_nx) = rep_node_map.get(rep_name) {
                 extended_graph.add_edge(query_node_indices[q], rep_nx, 0.0);
@@ -140,15 +150,13 @@ pub fn run(args: UpdateDbArgs) -> Result<()> {
                 num_comps += 1;
             }
         }
-        let original_comp_ids: HashSet<usize> =
-            (0..n_original).map(|i| component[i]).collect();
+        let original_comp_ids: HashSet<usize> = (0..n_original).map(|i| component[i]).collect();
 
         let novel_set: HashSet<String> = query_names
             .iter()
             .enumerate()
             .filter(|(i, _)| {
-                !original_comp_ids
-                    .contains(&component[query_node_indices[*i].index()])
+                !original_comp_ids.contains(&component[query_node_indices[*i].index()])
             })
             .map(|(_, n)| n.clone())
             .collect();
@@ -168,20 +176,19 @@ pub fn run(args: UpdateDbArgs) -> Result<()> {
             ref_sketch_size as usize,
         )
         .with_context(|| "Failed to compute query-query distances")?;
-        info!("Computed query-query distances: {} pairs", qq_dist.n_pairs());
+        info!(
+            "Computed query-query distances: {} pairs",
+            qq_dist.n_pairs()
+        );
 
         let qq_labels = model.assign(&qq_dist.data);
-        for k in 0..qq_labels.len() {
-            if qq_labels[k] == within_label {
+        for (k, &label) in qq_labels.iter().enumerate() {
+            if label == within_label {
                 let (qi, qj) = crate::distances::condensed_to_square(k, n_query);
                 if novel_query_set.contains(&query_names[qi])
                     && novel_query_set.contains(&query_names[qj])
                 {
-                    extended_graph.add_edge(
-                        query_node_indices[qi],
-                        query_node_indices[qj],
-                        0.0,
-                    );
+                    extended_graph.add_edge(query_node_indices[qi], query_node_indices[qj], 0.0);
                 }
             }
         }
@@ -195,8 +202,14 @@ pub fn run(args: UpdateDbArgs) -> Result<()> {
     } else {
         None
     };
-    let cluster_assignments =
-        assign_query_clusters(&extended_graph, old_cluster_opt, None, &out_prefix, false, &[])?;
+    let cluster_assignments = assign_query_clusters(
+        &extended_graph,
+        old_cluster_opt,
+        None,
+        &out_prefix,
+        false,
+        &[],
+    )?;
     info!("Cluster assignments written");
 
     // Step 10 — Select new representatives, copy and update model JSON
@@ -234,31 +247,34 @@ pub fn run(args: UpdateDbArgs) -> Result<()> {
 
 /// Join two sketch databases by concatenating .skd files and merging .skm metadata.
 pub fn join_sketches(ref_prefix: &Path, query_prefix: &Path, output_prefix: &Path) -> Result<()> {
+    use sketchlib::save_sketch_data;
     use sketchlib::sketch::multisketch::MultiSketch;
-    let mut ref_ms = MultiSketch::load_metadata(&ref_prefix.to_string_lossy())
-        .with_context(|| format!("Failed to load ref sketch metadata from {:?}", ref_prefix))?;
-    let query_ms = MultiSketch::load_metadata(&query_prefix.to_string_lossy())
-        .with_context(|| {
-            format!("Failed to load query sketch metadata from {:?}", query_prefix)
-        })?;
+    let mut ref_ms = crate::sketch::reject_legacy_database(
+        MultiSketch::load_metadata(&ref_prefix.to_string_lossy())
+            .with_context(|| format!("Failed to load ref sketch metadata from {:?}", ref_prefix))?,
+        &ref_prefix.to_string_lossy(),
+    )?;
+    let query_ms = crate::sketch::reject_legacy_database(
+        MultiSketch::load_metadata(&query_prefix.to_string_lossy()).with_context(|| {
+            format!(
+                "Failed to load query sketch metadata from {:?}",
+                query_prefix
+            )
+        })?,
+        &query_prefix.to_string_lossy(),
+    )?;
 
     ref_ms.merge_sketches(&query_ms);
     ref_ms
         .save_metadata(&output_prefix.to_string_lossy())
         .with_context(|| "Failed to save merged sketch metadata")?;
 
-    let ref_skd = PathBuf::from(format!("{}.skd", ref_prefix.to_string_lossy()));
-    let query_skd = PathBuf::from(format!("{}.skd", query_prefix.to_string_lossy()));
-    let out_skd = PathBuf::from(format!("{}.skd", output_prefix.to_string_lossy()));
-
-    let mut out_file =
-        std::fs::File::create(&out_skd).with_context(|| format!("Cannot create {:?}", out_skd))?;
-    let mut ref_file =
-        std::fs::File::open(&ref_skd).with_context(|| format!("Cannot open {:?}", ref_skd))?;
-    let mut query_file =
-        std::fs::File::open(&query_skd).with_context(|| format!("Cannot open {:?}", query_skd))?;
-    std::io::copy(&mut ref_file, &mut out_file)?;
-    std::io::copy(&mut query_file, &mut out_file)?;
+    save_sketch_data(
+        &ref_prefix.to_string_lossy(),
+        &query_prefix.to_string_lossy(),
+        &output_prefix.to_string_lossy(),
+    )
+    .with_context(|| "Failed to save merged sketch data")?;
 
     Ok(())
 }
@@ -274,9 +290,11 @@ fn compute_query_self_dists(
     use sketchlib::distances::self_dists_all;
     use sketchlib::sketch::multisketch::MultiSketch;
 
-    let mut ms = MultiSketch::load_metadata(query_prefix)
-        .with_context(|| format!("Failed to load query sketch metadata from {query_prefix}"))?;
-    ms.read_sketch_data(query_prefix);
+    let ms = crate::sketch::reject_legacy_database(
+        MultiSketch::load(query_prefix)
+            .with_context(|| format!("Failed to load query sketch database from {query_prefix}"))?,
+        query_prefix,
+    )?;
     let n = ms.number_samples_loaded();
     let query_names: Vec<String> = (0..n).map(|i| ms.get_sample_name(i).to_string()).collect();
 
@@ -291,12 +309,7 @@ fn compute_query_self_dists(
 
     let n_pairs = n * (n - 1) / 2;
     let mut sk_dists = self_dists_all(&ms, n, DistType::CoreAcc, true, None, 0.0);
-    let raw = sk_dists.dists_mut();
-    let mut data = Array2::<f32>::zeros((n_pairs, 2));
-    for k in 0..n_pairs {
-        data[[k, 0]] = raw[2 * k];
-        data[[k, 1]] = raw[2 * k + 1];
-    }
+    let data = crate::sketch::take_core_acc_data(&mut sk_dists, n_pairs)?;
     Ok(DistanceMatrix::new(data, query_names, vec![], true))
 }
 
@@ -309,12 +322,8 @@ fn find_unique_file(dir: &Path, suffix: &str) -> Result<PathBuf> {
         .filter(|p| p.is_file() && p.to_string_lossy().ends_with(suffix))
         .collect();
     match matches.len() {
-        0 => anyhow::bail!("No file ending with {:?} found in {:?}", suffix, dir),
+        0 => bail!("No file ending with {:?} found in {:?}", suffix, dir),
         1 => Ok(matches.into_iter().next().unwrap()),
-        _ => anyhow::bail!(
-            "Multiple files ending with {:?} found in {:?}",
-            suffix,
-            dir
-        ),
+        _ => bail!("Multiple files ending with {:?} found in {:?}", suffix, dir),
     }
 }

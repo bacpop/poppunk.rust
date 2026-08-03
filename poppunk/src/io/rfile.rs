@@ -22,7 +22,7 @@ pub fn parse_rfile(path: &Path) -> Result<Vec<(String, Vec<PathBuf>)>> {
             continue;
         }
         let name = parts[0].to_string();
-        let files: Vec<PathBuf> = parts[1..].iter().map(|s| PathBuf::from(s)).collect();
+        let files: Vec<PathBuf> = parts[1..].iter().map(PathBuf::from).collect();
         entries.push((name, files));
     }
     Ok(entries)

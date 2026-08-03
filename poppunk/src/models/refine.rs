@@ -14,7 +14,7 @@
 //! are computed once (parallel), sorted once, then the grid walk only adds newly-
 //! entering edges at each step.
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use petgraph::graph::NodeIndex;
 use rayon::prelude::*;
 
@@ -165,14 +165,7 @@ fn build_graph_for_boundary(
 /// * `f64::INFINITY`      — pair never enters the within region
 /// * finite value          — s at which the pair enters
 #[inline]
-fn s_cross_slope2(
-    core: f64,
-    acc: f64,
-    mean0: [f64; 2],
-    ux: f64,
-    uy: f64,
-    gradient: f64,
-) -> f64 {
+fn s_cross_slope2(core: f64, acc: f64, mean0: [f64; 2], ux: f64, uy: f64, gradient: f64) -> f64 {
     // x_max(s) = Cx + s*Dx,  y_max(s) = Cy + s*Dy
     let g = gradient;
     let cx = mean0[0] + mean0[1] * g;
@@ -304,7 +297,7 @@ pub fn threshold_iterate_1d(
     let dy = mean1[1] - mean0[1];
     let s_max = (dx * dx + dy * dy).sqrt();
     if s_max < 1e-12 {
-        anyhow::bail!("Within-strain and between-strain means are too close to define a search line");
+        bail!("Within-strain and between-strain means are too close to define a search line");
     }
     let ux = dx / s_max;
     let uy = dy / s_max;
@@ -312,7 +305,7 @@ pub fn threshold_iterate_1d(
     // For slope=2 we need dy/dx; guard against zero denominator.
     let gradient = if dx.abs() < 1e-12 {
         if slope == 2 {
-            anyhow::bail!(
+            bail!(
                 "Search line has no core-distance component (dx≈0); cannot compute slope-2 boundary. Try --indiv-refine accessory."
             );
         }
@@ -321,20 +314,16 @@ pub fn threshold_iterate_1d(
         dy / dx
     };
     if slope == 2 && gradient.abs() < 1e-12 {
-        anyhow::bail!(
+        bail!(
             "Search line has no accessory-distance component (dy≈0); cannot compute slope-2 boundary. Try --indiv-refine core."
         );
     }
 
     // Step 1: Pre-compute crossing offsets (parallel)
-    let mut offsets =
-        compute_crossing_offsets(dist_mat, *mean0, ux, uy, gradient, slope);
+    let mut offsets = compute_crossing_offsets(dist_mat, *mean0, ux, uy, gradient, slope);
 
     // Step 2: Sort by crossing offset (parallel)
-    offsets.par_sort_unstable_by(|a, b| {
-        a.0.partial_cmp(&b.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    offsets.par_sort_unstable_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
     // Step 3: 40-point grid walk (sequential, incremental)
     const N_GRID: usize = 40;
@@ -372,7 +361,11 @@ pub fn threshold_iterate_1d(
         .unwrap_or(0);
 
     // Step 5: Golden-section search in a small interval around best grid point
-    let s_lo = if best_k == 0 { 0.0 } else { s_range[best_k - 1] };
+    let s_lo = if best_k == 0 {
+        0.0
+    } else {
+        s_range[best_k - 1]
+    };
     let s_hi = if best_k == N_GRID - 1 {
         s_max
     } else {

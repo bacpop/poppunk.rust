@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use log::info;
 use std::collections::HashMap;
 
@@ -7,8 +7,8 @@ use crate::io::model_file::{save_model, save_representatives};
 use crate::models::threshold::ThresholdModel;
 use crate::models::ModelFit;
 use crate::network::{
-    construct_network_from_assignments, construct_network_from_edge_list,
-    print_clusters, save_network, select_representatives_full, subgraph_induced_by,
+    construct_network_from_assignments, construct_network_from_edge_list, print_clusters,
+    save_network, select_representatives_full, subgraph_induced_by,
 };
 
 use crate::cli::FitModelArgs;
@@ -22,7 +22,7 @@ pub fn run(args: FitModelArgs) -> Result<()> {
 
     // Check overwrite
     if output.exists() && !args.overwrite {
-        anyhow::bail!(
+        bail!(
             "Output {:?} already exists. Use --overwrite to replace it.",
             output
         );
@@ -30,19 +30,23 @@ pub fn run(args: FitModelArgs) -> Result<()> {
 
     // Load distance matrix
     let db_name = ref_db.join(ref_db.file_name().unwrap_or_default());
-    let dist_mat = DistanceMatrix::read(&db_name)
-        .with_context(|| "Failed to read distance matrix")?;
+    let dist_mat =
+        DistanceMatrix::read(&db_name).with_context(|| "Failed to read distance matrix")?;
 
     // Create output directory
     std::fs::create_dir_all(output)?;
-    let out_name = output.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let out_name = output
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
 
     // Fit model
     let (model, assignments): (Box<dyn ModelFit>, Vec<i8>) = match model_type.as_str() {
         "threshold" => {
-            let threshold = args.threshold.ok_or_else(|| {
-                anyhow::anyhow!("--threshold is required for threshold model")
-            })?;
+            let threshold = args
+                .threshold
+                .ok_or_else(|| anyhow!("--threshold is required for threshold model"))?;
             info!("Applying core distance threshold: {threshold}");
             let m = ThresholdModel::new(threshold);
             let assignments = m.assign(&dist_mat.data);
@@ -75,7 +79,7 @@ pub fn run(args: FitModelArgs) -> Result<()> {
                 .filter_map(|s| s.trim().parse().ok())
                 .collect();
             if ranks.is_empty() {
-                anyhow::bail!("--ranks must be a non-empty comma-separated list of integers");
+                bail!("--ranks must be a non-empty comma-separated list of integers");
             }
             info!(
                 "Fitting lineage model (ranks={:?}, max_search_depth={})",
@@ -96,7 +100,7 @@ pub fn run(args: FitModelArgs) -> Result<()> {
             );
             (Box::new(m), vec![])
         }
-        other => anyhow::bail!("Unknown model type: {other}. Supported: threshold, dbscan, lineage"),
+        other => bail!("Unknown model type: {other}. Supported: threshold, dbscan, lineage"),
     };
 
     // Save model JSON
@@ -117,7 +121,11 @@ pub fn run(args: FitModelArgs) -> Result<()> {
             n_within,
             assignments.len()
         );
-        let dist_mat_opt = if args.graph_weights { Some(&dist_mat) } else { None };
+        let dist_mat_opt = if args.graph_weights {
+            Some(&dist_mat)
+        } else {
+            None
+        };
         construct_network_from_assignments(
             &dist_mat.ref_names,
             &[],
@@ -136,16 +144,13 @@ pub fn run(args: FitModelArgs) -> Result<()> {
     // For lineage: optionally write per-rank networks
     if model_type == "lineage" && args.write_lineage_networks {
         use crate::models::lineage::LineageModel;
-        let model_json: serde_json::Value = serde_json::from_reader(
-            std::fs::File::open(&model_path)?
-        )?;
+        let model_json: serde_json::Value =
+            serde_json::from_reader(std::fs::File::open(&model_path)?)?;
         if let Ok(lm) = LineageModel::from_json(&model_json) {
             for &rank in &lm.ranks {
                 let edges = lm.assign_at_rank(rank);
                 let rank_graph = construct_network_from_edge_list(&dist_mat.ref_names, &edges);
-                let rank_graph_path = output.join(format!(
-                    "{out_name}_rank{rank}_graph.json"
-                ));
+                let rank_graph_path = output.join(format!("{out_name}_rank{rank}_graph.json"));
                 save_network(&rank_graph, &rank_graph_path)?;
                 info!("Rank-{rank} network saved to {:?}", rank_graph_path);
             }
@@ -159,7 +164,10 @@ pub fn run(args: FitModelArgs) -> Result<()> {
         .values()
         .collect::<std::collections::HashSet<_>>()
         .len();
-    info!("Found {n_clusters} clusters, written to {:?}", clusters_path);
+    info!(
+        "Found {n_clusters} clusters, written to {:?}",
+        clusters_path
+    );
 
     // Select representatives and save rep graph
     let cluster_assignments_str: HashMap<String, String> = cluster_assignments_num

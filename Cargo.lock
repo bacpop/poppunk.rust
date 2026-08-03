@@ -31,6 +31,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aligned-vec"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc890384c8602f339876ded803c97ad529f3842aba97f6392b3dba0dd171769b"
+dependencies = [
+ "equator",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -464,6 +473,26 @@ dependencies = [
  "env_filter",
  "jiff",
  "log",
+]
+
+[[package]]
+name = "equator"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4711b213838dfee0117e3be6ac926007d7f433d7bbe33595975d4190cb07e6fc"
+dependencies = [
+ "equator-macro",
+]
+
+[[package]]
+name = "equator-macro"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44f23cf4b44bfce11a86ace86f8a73ffdec849c9fd00a386a53d278bd9e81fb3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]
@@ -976,7 +1005,6 @@ dependencies = [
  "sketchlib",
  "snapbox",
  "tempfile",
- "thiserror",
 ]
 
 [[package]]
@@ -1344,10 +1372,12 @@ dependencies = [
 
 [[package]]
 name = "sketchlib"
-version = "0.2.5"
-source = "git+https://github.com/bacpop/sketchlib.rust#81d5f0bb39f7bdd76a9ea831a84e9c1b7f9f2d67"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18ec11b1d880080b544b673f2910ec7fc71f638128f598084dc8faf6874180fb"
 dependencies = [
  "ahash",
+ "aligned-vec",
  "anyhow",
  "arrayref",
  "ciborium",

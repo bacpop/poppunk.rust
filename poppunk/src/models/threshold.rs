@@ -1,3 +1,4 @@
+use anyhow::anyhow;
 use anyhow::Result;
 use ndarray::Array2;
 use serde::{Deserialize, Serialize};
@@ -40,7 +41,7 @@ impl ThresholdModel {
         let params = &val["params"];
         let core_threshold = params["core_threshold"]
             .as_f64()
-            .ok_or_else(|| anyhow::anyhow!("Missing core_threshold"))? as f32;
+            .ok_or_else(|| anyhow!("Missing core_threshold"))? as f32;
         let acc_threshold = params["acc_threshold"].as_f64().unwrap_or(0.0) as f32;
         let slope = params["slope"].as_i64().unwrap_or(0) as i32;
         Ok(ThresholdModel {
@@ -61,8 +62,13 @@ impl ModelFit for ThresholdModel {
     }
 
     fn assign(&self, dist_mat: &Array2<f32>) -> Vec<i8> {
-        let raw =
-            assign_threshold(dist_mat, self.slope, self.core_threshold, self.acc_threshold, 1);
+        let raw = assign_threshold(
+            dist_mat,
+            self.slope,
+            self.core_threshold,
+            self.acc_threshold,
+            1,
+        );
         raw.iter().map(|&v| v as i8).collect()
     }
 

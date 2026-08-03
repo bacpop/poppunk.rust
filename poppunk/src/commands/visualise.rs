@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use log::info;
 use petgraph::algo::min_spanning_tree;
 use petgraph::data::FromElements;
@@ -15,7 +15,7 @@ pub fn run(args: VisualiseArgs) -> Result<()> {
     let output = &args.output;
 
     if output.exists() && !args.overwrite {
-        anyhow::bail!(
+        bail!(
             "Output {:?} already exists. Use --overwrite to replace it.",
             output
         );
@@ -24,7 +24,7 @@ pub fn run(args: VisualiseArgs) -> Result<()> {
 
     let out_name = output
         .file_name()
-        .ok_or_else(|| anyhow::anyhow!("Output path has no file name: {:?}", output))?
+        .ok_or_else(|| anyhow!("Output path has no file name: {:?}", output))?
         .to_string_lossy()
         .into_owned();
     let out_prefix = output.join(&out_name);
@@ -77,8 +77,10 @@ pub fn run(args: VisualiseArgs) -> Result<()> {
 
     // 4. PHYLIP distance matrix (if NJ requested)
     if args.tree == "nj" || args.tree == "both" {
-        let phylip_path =
-            PathBuf::from(format!("{}_core_dists.phylip", out_prefix.to_string_lossy()));
+        let phylip_path = PathBuf::from(format!(
+            "{}_core_dists.phylip",
+            out_prefix.to_string_lossy()
+        ));
         write_phylip(&dist_mat, &phylip_path)?;
         info!("PHYLIP distance matrix written to {:?}", phylip_path);
     }
@@ -100,10 +102,7 @@ fn find_clusters_csv(model_dir: &std::path::Path) -> Result<PathBuf> {
         .filter(|p| p.is_file() && p.to_string_lossy().ends_with("_clusters.csv"))
         .collect();
     match matches.len() {
-        0 => anyhow::bail!(
-            "No *_clusters.csv found in {:?}",
-            model_dir
-        ),
+        0 => bail!("No *_clusters.csv found in {:?}", model_dir),
         1 => Ok(matches.into_iter().next().unwrap()),
         _ => Ok(matches.into_iter().next().unwrap()), // take first if multiple
     }
@@ -135,11 +134,25 @@ fn write_distances_tsv(
         let (i, j) = crate::distances::condensed_to_square(k, n);
         let core = dist_mat.data[[k, 0]];
         let acc = dist_mat.data[[k, 1]];
-        let cluster_i = cluster_map.get(&names[i]).map(|s| s.as_str()).unwrap_or("NA");
-        let cluster_j = cluster_map.get(&names[j]).map(|s| s.as_str()).unwrap_or("NA");
+        let cluster_i = cluster_map
+            .get(&names[i])
+            .map(|s| s.as_str())
+            .unwrap_or("NA");
+        let cluster_j = cluster_map
+            .get(&names[j])
+            .map(|s| s.as_str())
+            .unwrap_or("NA");
         // Use the cluster of sample i (both should match for within-cluster pairs)
-        let cluster = if cluster_i == cluster_j { cluster_i } else { "between" };
-        writeln!(f, "{}\t{}\t{}\t{}\t{}", names[i], names[j], core, acc, cluster)?;
+        let cluster = if cluster_i == cluster_j {
+            cluster_i
+        } else {
+            "between"
+        };
+        writeln!(
+            f,
+            "{}\t{}\t{}\t{}\t{}",
+            names[i], names[j], core, acc, cluster
+        )?;
     }
     Ok(())
 }
@@ -168,7 +181,10 @@ fn write_mst_edges(
 
     // Build a weighted graph for MST
     let mut graph = petgraph::graph::UnGraph::<String, f32>::new_undirected();
-    let nodes: Vec<_> = names.iter().map(|name| graph.add_node(name.clone())).collect();
+    let nodes: Vec<_> = names
+        .iter()
+        .map(|name| graph.add_node(name.clone()))
+        .collect();
 
     for k in 0..dist_mat.n_pairs() {
         let (i, j) = crate::distances::condensed_to_square(k, n);
@@ -236,9 +252,11 @@ fn compute_self_dists_from_sketches(prefix: &str, threads: usize) -> Result<Dist
         .build_global()
         .ok();
 
-    let mut ms = MultiSketch::load_metadata(prefix)
-        .with_context(|| format!("Failed to load sketch metadata from {prefix}"))?;
-    ms.read_sketch_data(prefix);
+    let ms = crate::sketch::reject_legacy_database(
+        MultiSketch::load(prefix)
+            .with_context(|| format!("Failed to load sketch database from {prefix}"))?,
+        prefix,
+    )?;
     let n = ms.number_samples_loaded();
     let ref_names: Vec<String> = (0..n).map(|i| ms.get_sample_name(i).to_string()).collect();
 
@@ -253,12 +271,7 @@ fn compute_self_dists_from_sketches(prefix: &str, threads: usize) -> Result<Dist
 
     let n_pairs = n * (n - 1) / 2;
     let mut sk_dists = self_dists_all(&ms, n, DistType::CoreAcc, true, None, 0.0);
-    let raw = sk_dists.dists_mut();
-    let mut data = Array2::<f32>::zeros((n_pairs, 2));
-    for k in 0..n_pairs {
-        data[[k, 0]] = raw[2 * k];
-        data[[k, 1]] = raw[2 * k + 1];
-    }
+    let data = crate::sketch::take_core_acc_data(&mut sk_dists, n_pairs)?;
     Ok(DistanceMatrix::new(data, ref_names, vec![], true))
 }
 
@@ -283,7 +296,10 @@ fn call_python_plot(args: &VisualiseArgs, out_prefix: &std::path::Path) -> Resul
         .status()
         .with_context(|| format!("Failed to run Python: {}", args.python_path))?;
     if !status.success() {
-        anyhow::bail!("Python visualise script failed with exit code: {:?}", status.code());
+        bail!(
+            "Python visualise script failed with exit code: {:?}",
+            status.code()
+        );
     }
     Ok(())
 }

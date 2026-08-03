@@ -35,15 +35,13 @@ pub fn load_representatives(model_path: &Path) -> Result<Vec<String>> {
     let f = std::fs::File::open(model_path)
         .with_context(|| format!("Cannot open model JSON: {:?}", model_path))?;
     let val: serde_json::Value = serde_json::from_reader(f)?;
-    let arr = val["representatives"]
-        .as_array()
-        .with_context(|| {
-            format!(
-                "\"representatives\" key missing from {:?}. Re-run fit-model or use-model to \
+    let arr = val["representatives"].as_array().with_context(|| {
+        format!(
+            "\"representatives\" key missing from {:?}. Re-run fit-model or use-model to \
                  generate a model with representatives.",
-                model_path
-            )
-        })?;
+            model_path
+        )
+    })?;
     Ok(arr
         .iter()
         .filter_map(|v| v.as_str().map(|s| s.to_string()))

@@ -126,7 +126,12 @@ fn test_visualise_phylip_header() {
     let content = setup.read_file("viz/viz_core_dists.phylip");
     let first_line = content.lines().next().unwrap_or("").trim();
     let n: usize = first_line.parse().expect("First PHYLIP line should be N");
-    assert_eq!(n, SAMPLES.len(), "PHYLIP header N should be {}", SAMPLES.len());
+    assert_eq!(
+        n,
+        SAMPLES.len(),
+        "PHYLIP header N should be {}",
+        SAMPLES.len()
+    );
 }
 
 /// Overwrite: second run without --overwrite fails.

@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use ndarray::Array2;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,7 +18,12 @@ pub struct SparseCOO {
 
 impl SparseCOO {
     pub fn new(n: usize) -> Self {
-        SparseCOO { row: vec![], col: vec![], data: vec![], n }
+        SparseCOO {
+            row: vec![],
+            col: vec![],
+            data: vec![],
+            n,
+        }
     }
 
     /// Build sorted per-row neighbour lists: row_idx → sorted Vec<(dist, col)>.
@@ -100,7 +105,12 @@ impl LineageModel {
                 .iter()
                 .map(|x| x.as_f64().unwrap_or(0.0) as f32)
                 .collect();
-            SparseCOO { row, col, data, n: n_samples }
+            SparseCOO {
+                row,
+                col,
+                data,
+                n: n_samples,
+            }
         };
 
         let nn_dists = parse_coo(&val["nn_dists"]);
@@ -192,7 +202,7 @@ pub fn fit_lineage(
 ) -> Result<LineageModel> {
     let n = dist_mat.n_refs();
     if n < 2 {
-        anyhow::bail!("Need at least 2 samples for lineage model");
+        bail!("Need at least 2 samples for lineage model");
     }
     let col_idx = if use_accessory { 1 } else { 0 };
     let resolution = 1e-10f64;
@@ -226,7 +236,14 @@ pub fn fit_lineage(
     // Compute rank_sparse for each rank
     let mut rank_sparse: HashMap<usize, SparseCOO> = HashMap::new();
     for &rank in ranks {
-        let sparse = lower_rank(&neighbours, rank, reciprocal_only, count_unique_distances, resolution, n);
+        let sparse = lower_rank(
+            &neighbours,
+            rank,
+            reciprocal_only,
+            count_unique_distances,
+            resolution,
+            n,
+        );
         rank_sparse.insert(rank, sparse);
     }
 
@@ -268,7 +285,11 @@ pub fn lower_rank(
                 // Find threshold such that there are `rank` unique distances ≤ threshold
                 let mut seen: Vec<f32> = Vec::new();
                 for &(d, _) in nbs {
-                    if seen.last().map(|&last| (d - last).abs() as f64 > resolution).unwrap_or(true) {
+                    if seen
+                        .last()
+                        .map(|&last| (d - last).abs() as f64 > resolution)
+                        .unwrap_or(true)
+                    {
                         seen.push(d);
                     }
                     if seen.len() >= rank {
@@ -328,10 +349,10 @@ pub fn extend(
         neighbours[i] = nbs;
     }
 
-    // Add query-ref edges (qr layout: row = query_idx * n_ref + ref_idx)
+    // Add query-ref edges (qr layout: row = ref_idx * n_query + query_idx)
     for q_idx in 0..n_query {
         for r_idx in 0..n_ref {
-            let k = q_idx * n_ref + r_idx;
+            let k = r_idx * n_query + q_idx;
             let d = qr_dists.data[[k, col_idx]];
             let global_q = (n_ref + q_idx) as u32;
             let global_r = r_idx as u32;

@@ -1,13 +1,13 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use log::info;
 use std::path::Path;
 
 use crate::distances::DistanceMatrix;
-use crate::io::model_file::{save_representatives};
+use crate::io::model_file::save_representatives;
 use crate::models::load_model;
 use crate::network::{
-    assign_query_clusters, construct_network_from_assignments,
-    save_network, select_representatives_full, subgraph_induced_by,
+    assign_query_clusters, construct_network_from_assignments, save_network,
+    select_representatives_full, subgraph_induced_by,
 };
 
 use crate::cli::UseModelArgs;
@@ -21,13 +21,9 @@ fn find_unique_file(dir: &Path, suffix: &str) -> Result<std::path::PathBuf> {
         .filter(|p| p.is_file() && p.to_string_lossy().ends_with(suffix))
         .collect();
     match matches.len() {
-        0 => anyhow::bail!("No file ending with {:?} found in {:?}", suffix, dir),
+        0 => bail!("No file ending with {:?} found in {:?}", suffix, dir),
         1 => Ok(matches.into_iter().next().unwrap()),
-        _ => anyhow::bail!(
-            "Multiple files ending with {:?} found in {:?}",
-            suffix,
-            dir
-        ),
+        _ => bail!("Multiple files ending with {:?} found in {:?}", suffix, dir),
     }
 }
 
@@ -38,7 +34,7 @@ pub fn run(args: UseModelArgs) -> Result<()> {
 
     // Check overwrite
     if output.exists() && !args.overwrite {
-        anyhow::bail!(
+        bail!(
             "Output {:?} already exists. Use --overwrite to replace it.",
             output
         );
@@ -47,7 +43,7 @@ pub fn run(args: UseModelArgs) -> Result<()> {
 
     let out_name = output
         .file_name()
-        .ok_or_else(|| anyhow::anyhow!("Output path has no file name: {:?}", output))?
+        .ok_or_else(|| anyhow!("Output path has no file name: {:?}", output))?
         .to_string_lossy()
         .into_owned();
     let out_prefix = output.join(&out_name);
@@ -110,7 +106,10 @@ pub fn run(args: UseModelArgs) -> Result<()> {
         .values()
         .collect::<std::collections::HashSet<_>>()
         .len();
-    info!("Found {n_clusters} clusters, written to {:?}_clusters.csv", out_prefix);
+    info!(
+        "Found {n_clusters} clusters, written to {:?}_clusters.csv",
+        out_prefix
+    );
 
     // 7. Select representatives and save rep graph
     let rep_names = select_representatives_full(&graph, &cluster_assignments)?;

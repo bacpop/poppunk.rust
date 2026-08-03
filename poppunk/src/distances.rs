@@ -5,7 +5,7 @@ use std::collections::HashSet;
 /// Condensed distance matrix (upper triangle) with genome names.
 /// `data` has shape `(n_pairs, 2)` where col 0 = core, col 1 = accessory.
 /// For a self-distance matrix with N genomes, n_pairs = N*(N-1)/2.
-/// For query×ref, n_pairs = N_query * N_ref (row-major: row = query, col = ref).
+/// For query×ref, n_pairs = N_query * N_ref (row-major: row = ref, col = query).
 #[derive(Debug, Clone)]
 pub struct DistanceMatrix {
     pub data: Array2<f32>,
@@ -51,7 +51,7 @@ impl DistanceMatrix {
 
     /// Iterate over (i, j, core, accessory) index pairs.
     /// For self matrices, i < j (condensed upper triangle).
-    /// For query×ref, i = query index, j = ref index.
+    /// For query×ref, i = ref index, j = query index.
     pub fn iter_rows(&self) -> impl Iterator<Item = (usize, usize, f32, f32)> + '_ {
         let n_ref = self.n_refs();
         let is_self = self.is_self;
@@ -59,7 +59,7 @@ impl DistanceMatrix {
             let (i, j) = if is_self {
                 condensed_to_square(k, n_ref)
             } else {
-                (k / n_ref, k % n_ref)
+                (k / self.query_names.len(), k % self.query_names.len())
             };
             (i, j, row[0], row[1])
         })
@@ -68,7 +68,10 @@ impl DistanceMatrix {
     /// Remove genomes from the distance matrix.
     /// Rebuilds the condensed matrix excluding all pairs involving removed genomes.
     pub fn prune(&self, remove: &HashSet<String>) -> Self {
-        assert!(self.is_self, "prune() only implemented for self-distance matrices");
+        assert!(
+            self.is_self,
+            "prune() only implemented for self-distance matrices"
+        );
         let new_ref_names: Vec<String> = self
             .ref_names
             .iter()
@@ -84,7 +87,11 @@ impl DistanceMatrix {
             .collect();
 
         let n_new = new_ref_names.len();
-        let n_new_pairs = if n_new > 1 { n_new * (n_new - 1) / 2 } else { 0 };
+        let n_new_pairs = if n_new > 1 {
+            n_new * (n_new - 1) / 2
+        } else {
+            0
+        };
         let mut new_data = Array2::<f32>::zeros((n_new_pairs, 2));
         let mut out_idx = 0;
         for (k, row) in self.data.outer_iter().enumerate() {
@@ -106,14 +113,22 @@ impl DistanceMatrix {
     ///
     /// Distance lookup:
     ///   - ref-ref pair (i<N, j<N): from `ref_self`
-    ///   - query-ref pair (i<N, j≥N OR i≥N, j<N): from `qr` (query-outer: row=query, col=ref)
+    ///   - query-ref pair (i<N, j≥N OR i≥N, j<N): from `qr` (ref-outer: row=ref, col=query)
     ///   - query-query pair (i≥N, j≥N): from `qq`
     #[allow(dead_code)]
-    pub fn combine_self(ref_self: &DistanceMatrix, qr: &DistanceMatrix, qq: &DistanceMatrix) -> Self {
+    pub fn combine_self(
+        ref_self: &DistanceMatrix,
+        qr: &DistanceMatrix,
+        qq: &DistanceMatrix,
+    ) -> Self {
         let n_ref = ref_self.n_refs();
         let n_query = qq.n_refs();
         let total = n_ref + n_query;
-        let n_pairs = if total > 1 { total * (total - 1) / 2 } else { 0 };
+        let n_pairs = if total > 1 {
+            total * (total - 1) / 2
+        } else {
+            0
+        };
 
         let mut data = Array2::<f32>::zeros((n_pairs, 2));
 
@@ -140,8 +155,8 @@ impl DistanceMatrix {
                         } else {
                             (j, i - n_ref)
                         };
-                        // qr layout: row = query_idx * n_ref + ref_idx
-                        let qrk = query_idx * n_ref + ref_idx;
+                        // qr layout: row = ref_idx * n_query + query_idx
+                        let qrk = ref_idx * n_query + query_idx;
                         qr.data.row(qrk)
                     }
                 };
@@ -203,11 +218,15 @@ mod tests {
         let n = 4;
         // Known mapping: k=0→(0,1), k=1→(0,2), k=2→(0,3),
         //                k=3→(1,2), k=4→(1,3), k=5→(2,3)
-        let expected = [(0,1),(0,2),(0,3),(1,2),(1,3),(2,3)];
+        let expected = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
         for (k, &(ei, ej)) in expected.iter().enumerate() {
             let (i, j) = condensed_to_square(k, n);
             assert_eq!((i, j), (ei, ej), "condensed_to_square({k},{n}) wrong");
-            assert_eq!(square_to_condensed(i, j, n), k, "square_to_condensed roundtrip failed for k={k}");
+            assert_eq!(
+                square_to_condensed(i, j, n),
+                k,
+                "square_to_condensed roundtrip failed for k={k}"
+            );
         }
     }
 
@@ -224,12 +243,7 @@ mod tests {
         data.row_mut(0).assign(&arr1(&[0.1_f32, 0.2]));
         data.row_mut(1).assign(&arr1(&[0.3_f32, 0.4]));
         data.row_mut(2).assign(&arr1(&[0.5_f32, 0.6]));
-        let dm = DistanceMatrix::new(
-            data,
-            vec!["A".into(), "B".into(), "C".into()],
-            vec![],
-            true,
-        );
+        let dm = DistanceMatrix::new(data, vec!["A".into(), "B".into(), "C".into()], vec![], true);
 
         let pruned = dm.prune(&HashSet::from(["B".to_string()]));
 
@@ -237,7 +251,10 @@ mod tests {
         assert_eq!(pruned.n_refs(), 2);
         assert_eq!(pruned.n_pairs(), 1);
         // The surviving pair is A-C with distances [0.3, 0.4]
-        assert!((pruned.data.row(0)[0] - 0.3).abs() < 1e-6, "core dist wrong");
+        assert!(
+            (pruned.data.row(0)[0] - 0.3).abs() < 1e-6,
+            "core dist wrong"
+        );
         assert!((pruned.data.row(0)[1] - 0.4).abs() < 1e-6, "acc dist wrong");
     }
 
@@ -246,14 +263,28 @@ mod tests {
     fn test_prune_to_singleton() {
         let mut data = Array2::<f32>::zeros((1, 2));
         data.row_mut(0).assign(&arr1(&[0.05_f32, 0.1]));
-        let dm = DistanceMatrix::new(
-            data,
-            vec!["X".into(), "Y".into()],
-            vec![],
-            true,
-        );
+        let dm = DistanceMatrix::new(data, vec!["X".into(), "Y".into()], vec![], true);
         let pruned = dm.prune(&HashSet::from(["Y".to_string()]));
         assert_eq!(pruned.n_refs(), 1);
         assert_eq!(pruned.n_pairs(), 0);
+    }
+
+    /// Cross-distance rows use sketchlib's reference-outer, query-inner order.
+    #[test]
+    fn test_cross_iter_rows_ref_outer() {
+        let data =
+            Array2::from_shape_vec((6, 2), (0..12).map(|value| value as f32).collect()).unwrap();
+        let dm = DistanceMatrix::new(
+            data,
+            vec!["R0".into(), "R1".into(), "R2".into()],
+            vec!["Q0".into(), "Q1".into()],
+            false,
+        );
+
+        let indices: Vec<(usize, usize)> = dm.iter_rows().map(|(i, j, _, _)| (i, j)).collect();
+        assert_eq!(
+            indices,
+            vec![(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]
+        );
     }
 }

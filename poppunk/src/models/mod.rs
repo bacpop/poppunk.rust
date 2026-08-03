@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{anyhow, bail, Result};
 use ndarray::Array2;
 use std::path::Path;
 
@@ -53,7 +53,7 @@ pub fn load_model(path: &Path) -> Result<Box<dyn ModelFit>> {
     let val: serde_json::Value = serde_json::from_reader(f)?;
     let model_type = val["type"]
         .as_str()
-        .ok_or_else(|| anyhow::anyhow!("Model JSON missing 'type' field"))?;
+        .ok_or_else(|| anyhow!("Model JSON missing 'type' field"))?;
     match model_type {
         "threshold" => {
             let m = threshold::ThresholdModel::from_json(&val)?;
@@ -67,6 +67,6 @@ pub fn load_model(path: &Path) -> Result<Box<dyn ModelFit>> {
             let m = lineage::LineageModel::from_json(&val)?;
             Ok(Box::new(m))
         }
-        other => anyhow::bail!("Unknown model type: {other}"),
+        other => bail!("Unknown model type: {other}"),
     }
 }

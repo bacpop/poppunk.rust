@@ -317,7 +317,10 @@ fn test_refine_fit_json_structure() {
         "acc_threshold should be a number"
     );
     // slope=2 for 'both' (default) mode
-    assert_eq!(val["params"]["slope"], 2, "slope should be 2 for 'both' mode");
+    assert_eq!(
+        val["params"]["slope"], 2,
+        "slope should be 2 for 'both' mode"
+    );
 }
 
 // ── Partition regression (DBSCAN start) ───────────────────────────────────────

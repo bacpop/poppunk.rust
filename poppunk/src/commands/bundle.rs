@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use log::info;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -14,9 +14,9 @@ fn find_unique_file(dir: &Path, suffix: &str) -> Result<PathBuf> {
         .filter(|p| p.is_file() && p.to_string_lossy().ends_with(suffix))
         .collect();
     match matches.len() {
-        0 => anyhow::bail!("No file ending with {:?} found in {:?}", suffix, dir),
+        0 => bail!("No file ending with {:?} found in {:?}", suffix, dir),
         1 => Ok(matches.into_iter().next().unwrap()),
-        _ => anyhow::bail!(
+        _ => bail!(
             "Multiple files ending with {:?} found in {:?}: {:?}. \
              Use --model-dir to point to a directory with a single model.",
             suffix,
@@ -30,7 +30,7 @@ pub fn run(args: BundleArgs) -> Result<()> {
     let output = &args.output;
 
     if output.exists() && !args.overwrite {
-        anyhow::bail!(
+        bail!(
             "Output {:?} already exists. Use --overwrite to replace it.",
             output
         );
@@ -66,12 +66,8 @@ pub fn run(args: BundleArgs) -> Result<()> {
     let rep_graph_src = model_dir.join(format!("{model_base}_rep_graph.json"));
     let clusters_src = find_unique_file(model_dir, "_clusters.csv")?;
 
-    anyhow::ensure!(
-        graph_src.exists(),
-        "Missing full graph: {:?}",
-        graph_src
-    );
-    anyhow::ensure!(
+    ensure!(graph_src.exists(), "Missing full graph: {:?}", graph_src);
+    ensure!(
         rep_graph_src.exists(),
         "Missing representative graph: {:?}. Re-run fit-model to generate it.",
         rep_graph_src

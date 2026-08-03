@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use log::info;
 
 use crate::io::rfile::parse_rfile;
@@ -11,7 +11,7 @@ pub fn run(args: CreateDbArgs) -> Result<()> {
 
     // Check overwrite
     if args.output.exists() && !args.overwrite {
-        anyhow::bail!(
+        bail!(
             "Output {:?} already exists. Use --overwrite to replace it.",
             args.output
         );
@@ -23,18 +23,19 @@ pub fn run(args: CreateDbArgs) -> Result<()> {
     info!("Found {} samples in r-file", entries.len());
 
     if entries.is_empty() {
-        anyhow::bail!("No samples found in s-file {:?}", args.s_files);
+        bail!("No samples found in s-file {:?}", args.s_files);
     }
 
     // Build k-mer range
-    let k_vals: Vec<usize> = (args.min_k..=args.max_k)
-        .step_by(args.k_step)
-        .collect();
+    let k_vals: Vec<usize> = (args.min_k..=args.max_k).step_by(args.k_step).collect();
     if k_vals.len() < 2 {
-        anyhow::bail!(
+        bail!(
             "Need at least 2 k-mer lengths for core/accessory distances. \
              Got {} with --min-k {} --max-k {} --k-step {}",
-            k_vals.len(), args.min_k, args.max_k, args.k_step
+            k_vals.len(),
+            args.min_k,
+            args.max_k,
+            args.k_step
         );
     }
     info!("k-mer lengths: {:?}", k_vals);
@@ -44,11 +45,16 @@ pub fn run(args: CreateDbArgs) -> Result<()> {
         .with_context(|| format!("Cannot create output directory: {:?}", args.output))?;
 
     // output_prefix = <output_dir>/<output_dir_name>
-    let out_name = args.output
+    let out_name = args
+        .output
         .file_name()
-        .ok_or_else(|| anyhow::anyhow!("Output path has no file name: {:?}", args.output))?
+        .ok_or_else(|| anyhow!("Output path has no file name: {:?}", args.output))?
         .to_string_lossy();
-    let sketch_prefix = args.output.join(out_name.as_ref()).to_string_lossy().into_owned();
+    let sketch_prefix = args
+        .output
+        .join(out_name.as_ref())
+        .to_string_lossy()
+        .into_owned();
 
     // Set rayon thread count (+1 for the writer thread used by sketch_files)
     rayon::ThreadPoolBuilder::new()
@@ -71,9 +77,7 @@ pub fn run(args: CreateDbArgs) -> Result<()> {
         .write(&std::path::PathBuf::from(&sketch_prefix))
         .with_context(|| "Failed to write distance matrix")?;
 
-    info!(
-        "Database created: {sketch_prefix}.skm / .skd  and  {sketch_prefix}.dists/"
-    );
+    info!("Database created: {sketch_prefix}.skm / .skd  and  {sketch_prefix}.dists/");
 
     if !args.no_plot {
         let title = format!("Distance distribution ({})", out_name);

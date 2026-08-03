@@ -1,8 +1,8 @@
 //! Port of src/boundary.cpp
 //! Functions to assign distances relative to a boundary line.
 
-use rayon::prelude::*;
 use ndarray::Array2;
+use rayon::prelude::*;
 
 /// Calculate row index i in the upper-triangle condensed form.
 /// Direct port of calc_row_idx from boundary.cpp lines 22-27.
@@ -24,7 +24,7 @@ pub fn calc_col_idx(k: usize, i: usize, n: usize) -> usize {
 /// Direct port of square_to_condensed from boundary.cpp lines 33-37.
 pub fn square_to_condensed(i: usize, j: usize, n: usize) -> usize {
     assert!(j > i);
-    n * i - (i * (i + 1) >> 1) + j - 1 - i
+    n * i - ((i * (i + 1)) >> 1) + j - 1 - i
 }
 
 /// Signed distance from point (x0, y0) to line defined by slope type.
@@ -98,9 +98,11 @@ pub fn generate_tuples(
                 let j = calc_col_idx(row_idx, i, n_samples) + int_offset;
                 (i + int_offset, j)
             } else {
-                let i = row_idx % num_ref + int_offset;
-                let j = row_idx / num_ref + num_ref + int_offset;
-                (i, j)
+                // Cross-distance rows are reference-outer, query-inner.
+                let n_query = n_rows / num_ref;
+                let ref_idx = row_idx / n_query;
+                let query_idx = row_idx % n_query;
+                (ref_idx + int_offset, query_idx + num_ref + int_offset)
             };
             if i > j {
                 std::mem::swap(&mut i, &mut j);
@@ -195,14 +197,14 @@ mod tests {
     }
 
     /// Query×ref mode: 2 queries × 3 refs = 6 rows.
-    /// Row layout: row r → (r % num_ref, r / num_ref + num_ref)
+    /// Row layout: rows are reference-outer, query-inner.
     ///   row 0 → (0,3) ref0↔query0
-    ///   row 4 → (1,4) ref1↔query1
+    ///   row 3 → (1,4) ref1↔query1
     #[test]
     fn test_generate_tuples_query_ref() {
         let mut assignments = vec![1i8; 6];
         assignments[0] = -1; // ref0 ↔ query0
-        assignments[4] = -1; // ref1 ↔ query1
+        assignments[3] = -1; // ref1 ↔ query1
         let edges = generate_tuples(&assignments, -1, false, 3, 0);
         assert_eq!(edges.len(), 2);
         assert!(edges.contains(&(0, 3)), "edge ref0-query0 missing");

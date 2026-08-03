@@ -56,10 +56,14 @@ pub fn construct_network_from_assignments(
             let k = if is_self {
                 crate::distances::square_to_condensed(i, j, num_ref)
             } else {
-                // query×ref: row = query, col = ref
-                let q = if i >= num_ref { i - num_ref } else { j - num_ref };
+                // Cross-distance rows are reference-outer, query-inner.
+                let q = if i >= num_ref {
+                    i - num_ref
+                } else {
+                    j - num_ref
+                };
                 let r = if i < num_ref { i } else { j };
-                q * num_ref + r
+                r * query_names.len() + q
             };
             if k < dm.data.nrows() {
                 let row = dm.data.row(k);
@@ -79,10 +83,7 @@ pub fn construct_network_from_assignments(
 /// Build an undirected graph from an explicit edge list (for lineage models).
 ///
 /// All `names` become nodes (preserving order); only edges in `edges` are added.
-pub fn construct_network_from_edge_list(
-    names: &[String],
-    edges: &[(u32, u32)],
-) -> GenomeGraph {
+pub fn construct_network_from_edge_list(names: &[String], edges: &[(u32, u32)]) -> GenomeGraph {
     let mut graph = GenomeGraph::new_undirected();
     let nodes: Vec<_> = names
         .iter()
@@ -127,10 +128,7 @@ pub fn add_query_to_network(
 /// Compute connected components and print a `Taxon,Cluster` CSV.
 /// Returns a map from genome name to 1-indexed cluster ID.
 /// Components are sorted by descending size for stable IDs.
-pub fn print_clusters(
-    graph: &GenomeGraph,
-    out_path: &Path,
-) -> Result<HashMap<String, usize>> {
+pub fn print_clusters(graph: &GenomeGraph, out_path: &Path) -> Result<HashMap<String, usize>> {
     use petgraph::visit::Bfs;
 
     let n = graph.node_count();
@@ -335,8 +333,7 @@ pub fn assign_query_clusters(
     }
 
     // --- Write _clusters.csv ---
-    let clusters_path =
-        PathBuf::from(format!("{}_clusters.csv", out_prefix.to_string_lossy()));
+    let clusters_path = PathBuf::from(format!("{}_clusters.csv", out_prefix.to_string_lossy()));
     {
         let query_set: std::collections::HashSet<&str> =
             query_names.iter().map(|s| s.as_str()).collect();
@@ -380,8 +377,10 @@ pub fn assign_query_clusters(
             .collect();
 
         // Write _external_clusters.csv (rows with non-empty external labels only)
-        let ext_out =
-            PathBuf::from(format!("{}_external_clusters.csv", out_prefix.to_string_lossy()));
+        let ext_out = PathBuf::from(format!(
+            "{}_external_clusters.csv",
+            out_prefix.to_string_lossy()
+        ));
         let mut wtr = csv::Writer::from_path(&ext_out)?;
         wtr.write_record(["Taxon", "Cluster"])?;
         let mut sorted_names: Vec<&String> = assignments.keys().collect();
@@ -443,12 +442,15 @@ pub fn select_representatives_full(
     for &idx in &selected {
         let name = &graph[petgraph::graph::NodeIndex::new(idx)];
         if let Some(cluster) = cluster_assignments.get(name) {
-            cluster_to_refs.entry(cluster.clone()).or_default().push(idx);
+            cluster_to_refs
+                .entry(cluster.clone())
+                .or_default()
+                .push(idx);
         }
     }
 
     let mut added: HashSet<usize> = HashSet::new();
-    for (_cluster, refs) in &cluster_to_refs {
+    for refs in cluster_to_refs.values() {
         if refs.len() <= 1 {
             continue;
         }
@@ -509,8 +511,7 @@ pub fn select_representatives_fast(
     use log::info;
 
     // Which clusters already have a rep?
-    let mut cluster_has_rep: std::collections::HashSet<String> =
-        std::collections::HashSet::new();
+    let mut cluster_has_rep: std::collections::HashSet<String> = std::collections::HashSet::new();
     for nx in graph.node_indices() {
         let name = &graph[nx];
         if existing_rep_names.contains(name) {
@@ -627,8 +628,8 @@ fn greedy_ref_selection(graph: &GenomeGraph, nodes: &[usize]) -> Vec<usize> {
 /// BFS shortest path between two nodes in the graph (unweighted).
 /// Returns intermediate node indices (excluding start and end), or None if unreachable.
 fn shortest_path_nodes(graph: &GenomeGraph, start: usize, end: usize) -> Option<Vec<usize>> {
-    use std::collections::{HashMap, VecDeque};
     use petgraph::graph::NodeIndex;
+    use std::collections::{HashMap, VecDeque};
 
     if start == end {
         return Some(vec![]);
@@ -644,8 +645,8 @@ fn shortest_path_nodes(graph: &GenomeGraph, start: usize, end: usize) -> Option<
 
     'bfs: while let Some(nx) = queue.pop_front() {
         for nb in graph.neighbors(nx) {
-            if !pred.contains_key(&nb) {
-                pred.insert(nb, nx);
+            if let std::collections::hash_map::Entry::Vacant(entry) = pred.entry(nb) {
+                entry.insert(nx);
                 if nb == end_nx {
                     break 'bfs;
                 }
@@ -727,7 +728,11 @@ pub fn global_transitivity(graph: &GenomeGraph) -> f64 {
         .map(|e| {
             let a = e.source().index();
             let b = e.target().index();
-            if a < b { (a, b) } else { (b, a) }
+            if a < b {
+                (a, b)
+            } else {
+                (b, a)
+            }
         })
         .collect();
 
@@ -849,8 +854,7 @@ pub fn component_betweenness(graph: &GenomeGraph) -> (f64, f64) {
             let mut delta = vec![0.0f64; nc];
             while let Some(w_local) = stack.pop() {
                 for &v_local in &pred[w_local] {
-                    delta[v_local] +=
-                        (sigma[v_local] / sigma[w_local]) * (1.0 + delta[w_local]);
+                    delta[v_local] += (sigma[v_local] / sigma[w_local]) * (1.0 + delta[w_local]);
                 }
                 if w_local != s_local {
                     cb[w_local] += delta[w_local];
@@ -1053,13 +1057,17 @@ mod tests {
             &["query1".to_string()],
         )
         .unwrap();
-        let csv = std::fs::read_to_string(
-            out_prefix.parent().unwrap().join("out_clusters.csv"),
-        )
-        .unwrap();
+        let csv =
+            std::fs::read_to_string(out_prefix.parent().unwrap().join("out_clusters.csv")).unwrap();
         // Only header + query1 row; ref1 and ref2 should be absent
         assert!(csv.contains("query1"), "query1 missing from output");
-        assert!(!csv.contains("ref1"), "ref1 should not appear with query_only=true");
-        assert!(!csv.contains("ref2"), "ref2 should not appear with query_only=true");
+        assert!(
+            !csv.contains("ref1"),
+            "ref1 should not appear with query_only=true"
+        );
+        assert!(
+            !csv.contains("ref2"),
+            "ref2 should not appear with query_only=true"
+        );
     }
 }

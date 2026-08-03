@@ -161,8 +161,14 @@ fn test_assign_from_bundle_smoke() {
         setup.file_exists("assign_b/assign_b_clusters.csv"),
         "assign_b_clusters.csv not created"
     );
-    assert!(setup.file_exists("assign_b/assign_b.skm"), "assign_b.skm not created");
-    assert!(setup.file_exists("assign_b/assign_b.skd"), "assign_b.skd not created");
+    assert!(
+        setup.file_exists("assign_b/assign_b.skm"),
+        "assign_b.skm not created"
+    );
+    assert!(
+        setup.file_exists("assign_b/assign_b.skd"),
+        "assign_b.skd not created"
+    );
 }
 
 /// Integration test: partition from `--bundle` assign equals partition from `--db` assign.

@@ -1,24 +1,21 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use log::info;
 use ndarray::Array2;
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::distances::DistanceMatrix;
 use crate::io::model_file::load_representatives;
 use crate::io::rfile::parse_rfile;
 use crate::models::load_model;
-use crate::network::{
-    add_query_to_network, assign_query_clusters, load_network, GenomeGraph,
-};
+use crate::network::{add_query_to_network, assign_query_clusters, load_network, GenomeGraph};
 use crate::sketch::query_dists;
-use crate::distances::DistanceMatrix;
 
 use crate::cli::AssignArgs;
 
 /// Filter a qr distance matrix to keep only rep columns.
 /// The returned matrix has ref_names = rep_names.
 fn filter_qr_to_reps(qr: &DistanceMatrix, rep_names: &[String]) -> DistanceMatrix {
-    let n_ref = qr.ref_names.len();
     let n_query = qr.query_names.len();
     let n_rep = rep_names.len();
 
@@ -34,8 +31,8 @@ fn filter_qr_to_reps(qr: &DistanceMatrix, rep_names: &[String]) -> DistanceMatri
     for q in 0..n_query {
         for (r_new, rep_name) in rep_names.iter().enumerate() {
             if let Some(&r_old) = ref_idx.get(rep_name.as_str()) {
-                let old_k = q * n_ref + r_old;
-                let new_k = q * n_rep + r_new;
+                let old_k = r_old * n_query + q;
+                let new_k = r_new * n_query + q;
                 data[[new_k, 0]] = qr.data[[old_k, 0]];
                 data[[new_k, 1]] = qr.data[[old_k, 1]];
             }
@@ -73,7 +70,7 @@ pub fn run(args: AssignArgs) -> Result<()> {
             }
             (None, Some(bundle)) => {
                 let manifest = bundle.join("manifest.json");
-                anyhow::ensure!(
+                ensure!(
                     manifest.exists(),
                     "Not a valid bundle (missing manifest.json): {:?}",
                     bundle
@@ -87,14 +84,17 @@ pub fn run(args: AssignArgs) -> Result<()> {
                     bundle.join("clusters.csv"),
                 )
             }
-            _ => anyhow::bail!("Exactly one of --db or --bundle must be provided"),
+            _ => bail!("Exactly one of --db or --bundle must be provided"),
         };
 
     if args.serial && args.stable {
-        anyhow::bail!("--serial and --stable cannot be used together");
+        bail!("--serial and --stable cannot be used together");
     }
 
-    info!("Assigning queries from {:?} against database {:?}", args.query, db);
+    info!(
+        "Assigning queries from {:?} against database {:?}",
+        args.query, db
+    );
 
     // Parse query s-file
     let query_entries = parse_rfile(&args.query)?;
@@ -102,7 +102,7 @@ pub fn run(args: AssignArgs) -> Result<()> {
 
     // Check overwrite
     if output.exists() && !args.overwrite {
-        anyhow::bail!(
+        bail!(
             "Output {:?} already exists. Use --overwrite to replace it.",
             output
         );
@@ -120,9 +120,12 @@ pub fn run(args: AssignArgs) -> Result<()> {
 
     let out_name = output
         .file_name()
-        .ok_or_else(|| anyhow::anyhow!("Output path has no file name: {:?}", output))?
+        .ok_or_else(|| anyhow!("Output path has no file name: {:?}", output))?
         .to_string_lossy();
-    let query_sketch_prefix = output.join(out_name.as_ref()).to_string_lossy().into_owned();
+    let query_sketch_prefix = output
+        .join(out_name.as_ref())
+        .to_string_lossy()
+        .into_owned();
 
     // Set rayon thread count (+1 for the writer thread used by sketch_files)
     rayon::ThreadPoolBuilder::new()
@@ -146,10 +149,7 @@ pub fn run(args: AssignArgs) -> Result<()> {
 
     // Filter to rep columns only
     let qr_dist_mat = filter_qr_to_reps(&full_qr_dist, &rep_names);
-    info!(
-        "Filtered to {} query×rep distances",
-        qr_dist_mat.n_pairs()
-    );
+    info!("Filtered to {} query×rep distances", qr_dist_mat.n_pairs());
 
     // Save query×rep distance matrix so update-db can read it
     let qr_prefix = std::path::PathBuf::from(&query_sketch_prefix);
@@ -315,12 +315,14 @@ fn run_serial(
     let mut serial_assignments: Vec<(String, String)> = Vec::with_capacity(query_names.len());
 
     for (q_idx, q_name) in query_names.iter().enumerate() {
-        let start = q_idx * n_rep;
-        let q_assignments = &assignments[start..start + n_rep];
-        let q_edges = crate::boundary::generate_tuples(q_assignments, within_label, false, n_rep, 0);
+        let q_assignments: Vec<i8> = (0..n_rep)
+            .map(|r_idx| assignments[r_idx * query_names.len() + q_idx])
+            .collect();
+        let q_edges =
+            crate::boundary::generate_tuples(&q_assignments, within_label, false, n_rep, 0);
 
         let mut g = rep_graph.clone();
-        add_query_to_network(&mut g, rep_names, &[q_name.clone()], q_edges);
+        add_query_to_network(&mut g, rep_names, std::slice::from_ref(q_name), q_edges);
 
         let query_node = petgraph::graph::NodeIndex::new(g.node_count() - 1);
         let mut comp = vec![usize::MAX; g.node_count()];
@@ -359,7 +361,10 @@ fn run_serial(
                     .collect();
                 ids.sort_unstable();
                 ids.dedup();
-                ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("_")
+                ids.iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join("_")
             }
         } else if old_in_comp.len() == 1 {
             old_in_comp.into_iter().next().unwrap()
@@ -370,7 +375,10 @@ fn run_serial(
                 .collect();
             ints.sort_unstable();
             ints.dedup();
-            ints.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("_")
+            ints.iter()
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join("_")
         };
 
         serial_assignments.push((q_name.clone(), cluster_name));
@@ -412,11 +420,7 @@ fn load_stable_ids(model_path: &Path) -> Result<(HashMap<String, u32>, u32)> {
 }
 
 /// Save updated stable IDs back to the model JSON file.
-fn save_stable_ids(
-    model_path: &Path,
-    ids: &HashMap<String, u32>,
-    max_id: u32,
-) -> Result<()> {
+fn save_stable_ids(model_path: &Path, ids: &HashMap<String, u32>, max_id: u32) -> Result<()> {
     let f = std::fs::File::open(model_path)?;
     let mut val: serde_json::Value = serde_json::from_reader(f)?;
     let ids_json: serde_json::Map<String, serde_json::Value> = ids

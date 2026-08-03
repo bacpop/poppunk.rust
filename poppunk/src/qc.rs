@@ -78,9 +78,7 @@ pub fn assembly_qc(
                 if dev > cutoff {
                     failed.entry(name.clone()).or_default().push(format!(
                         "Sequence length {seq_len} deviates {:.1} > {:.1} * sigma ({:.1})",
-                        dev,
-                        params.length_sigma,
-                        std_dev,
+                        dev, params.length_sigma, std_dev,
                     ));
                 }
             }
@@ -121,8 +119,18 @@ pub fn assembly_qc(
 pub fn auto_dist_find(dist_mat: &DistanceMatrix, params: &QcParams) -> (f32, f32) {
     let n_pairs = dist_mat.n_pairs();
 
-    let max_pi = dist_mat.data.column(0).iter().cloned().fold(f32::NEG_INFINITY, f32::max);
-    let max_a = dist_mat.data.column(1).iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+    let max_pi = dist_mat
+        .data
+        .column(0)
+        .iter()
+        .cloned()
+        .fold(f32::NEG_INFINITY, f32::max);
+    let max_a = dist_mat
+        .data
+        .column(1)
+        .iter()
+        .cloned()
+        .fold(f32::NEG_INFINITY, f32::max);
 
     let n_bins = (n_pairs as f64 / params.r) as usize;
     if n_bins < 2 {
@@ -297,12 +305,16 @@ mod tests {
     /// partial assembly (60 kbp), which is the same scenario as the integration test.
     #[test]
     fn test_assembly_qc_sigma_outlier() {
-        let mut info: Vec<(String, usize, usize)> =
-            (0..28).map(|i| (format!("normal_{i}"), 2_800_000, 0)).collect();
+        let mut info: Vec<(String, usize, usize)> = (0..28)
+            .map(|i| (format!("normal_{i}"), 2_800_000, 0))
+            .collect();
         info.push(("partial".into(), 60_000, 0));
 
         let failed = assembly_qc(&info, &default_params());
-        assert!(failed.contains_key("partial"), "partial not flagged by length QC");
+        assert!(
+            failed.contains_key("partial"),
+            "partial not flagged by length QC"
+        );
         for i in 0..28 {
             let name = format!("normal_{i}");
             assert!(!failed.contains_key(&name), "{name} incorrectly flagged");
@@ -336,7 +348,11 @@ mod tests {
         assert!(!failed.contains_key("clean"), "clean incorrectly flagged");
         assert!(failed.contains_key("dirty"), "dirty not flagged");
         let reasons = &failed["dirty"];
-        assert!(reasons[0].contains("Ambiguous"), "unexpected reason: {}", reasons[0]);
+        assert!(
+            reasons[0].contains("Ambiguous"),
+            "unexpected reason: {}",
+            reasons[0]
+        );
     }
 
     /// A sample with both a length failure and a high-N failure accumulates both reasons.
@@ -352,7 +368,13 @@ mod tests {
         let failed = assembly_qc(&info, &params);
         assert!(failed.contains_key("bad"));
         let reasons = &failed["bad"];
-        assert_eq!(reasons.len(), 2, "expected 2 failure reasons, got {}: {:?}", reasons.len(), reasons);
+        assert_eq!(
+            reasons.len(),
+            2,
+            "expected 2 failure reasons, got {}: {:?}",
+            reasons.len(),
+            reasons
+        );
         assert!(!failed.contains_key("ok"), "ok incorrectly flagged");
     }
 
@@ -369,12 +391,7 @@ mod tests {
         data.row_mut(0).assign(&arr1(&[0.4_f32, 0.1])); // A-B
         data.row_mut(1).assign(&arr1(&[0.4_f32, 0.1])); // A-C
         data.row_mut(2).assign(&arr1(&[0.01_f32, 0.01])); // B-C
-        let dm = DistanceMatrix::new(
-            data,
-            vec!["A".into(), "B".into(), "C".into()],
-            vec![],
-            true,
-        );
+        let dm = DistanceMatrix::new(data, vec!["A".into(), "B".into(), "C".into()], vec![], true);
         let (retained, failed) = dist_mat_qc(&dm, &default_params());
         assert!(failed.contains_key("A"), "A not flagged");
         assert!(!failed.contains_key("B"), "B incorrectly flagged");

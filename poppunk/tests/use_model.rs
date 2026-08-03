@@ -62,7 +62,10 @@ fn test_use_model_smoke() {
         setup.file_exists("out/out_clusters.csv"),
         "out_clusters.csv not created"
     );
-    assert!(setup.file_exists("out/out_rep_graph.json"), "out_rep_graph.json not created");
+    assert!(
+        setup.file_exists("out/out_rep_graph.json"),
+        "out_rep_graph.json not created"
+    );
     assert!(setup.file_exists("out/out.skm"), "out.skm not created");
     assert!(setup.file_exists("out/out.skd"), "out.skd not created");
 }

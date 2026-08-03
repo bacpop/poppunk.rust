@@ -1,18 +1,16 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use log::{info, warn};
 
 use crate::cli::RefineModelArgs;
 use crate::distances::DistanceMatrix;
 use crate::io::model_file::save_model;
-use crate::models::refine::{
-    compute_boundary_means, threshold_iterate_1d, threshold_iterate_2d,
-};
+use crate::io::model_file::save_representatives;
+use crate::models::refine::{compute_boundary_means, threshold_iterate_1d, threshold_iterate_2d};
 use crate::models::threshold::ThresholdModel;
 use crate::models::{load_model, ModelFit};
-use crate::io::model_file::save_representatives;
 use crate::network::{
-    construct_network_from_assignments, network_score, print_clusters,
-    save_network, select_representatives_full, subgraph_induced_by,
+    construct_network_from_assignments, network_score, print_clusters, save_network,
+    select_representatives_full, subgraph_induced_by,
 };
 
 pub fn run(args: RefineModelArgs) -> Result<()> {
@@ -22,7 +20,7 @@ pub fn run(args: RefineModelArgs) -> Result<()> {
 
     // Check overwrite
     if output.exists() && !args.overwrite {
-        anyhow::bail!(
+        bail!(
             "Output {:?} already exists. Use --overwrite to replace it.",
             output
         );
@@ -47,13 +45,13 @@ pub fn run(args: RefineModelArgs) -> Result<()> {
     // Load existing model
     let model_name = model_dir
         .file_name()
-        .ok_or_else(|| anyhow::anyhow!("Cannot determine model directory name"))?
+        .ok_or_else(|| anyhow!("Cannot determine model directory name"))?
         .to_string_lossy()
         .into_owned();
     let model_path = model_dir.join(format!("{}_fit.json", model_name));
     info!("Loading model from {:?}", model_path);
-    let model =
-        load_model(&model_path).with_context(|| format!("Failed to load model from {:?}", model_path))?;
+    let model = load_model(&model_path)
+        .with_context(|| format!("Failed to load model from {:?}", model_path))?;
 
     // Compute initial assignments to determine boundary centroids
     let assignments = model.assign(&dist_mat.data);
@@ -88,9 +86,9 @@ pub fn run(args: RefineModelArgs) -> Result<()> {
     //         actual distances and must be normalised to match.
     // Others: pair-average in unscaled space, manual overrides used as-is.
     let (mean0, mean1) = {
-        let (m0_default, m1_default) = model.boundary_means().unwrap_or_else(|| {
-            compute_boundary_means(&dist_mat, &assignments, within_label)
-        });
+        let (m0_default, m1_default) = model
+            .boundary_means()
+            .unwrap_or_else(|| compute_boundary_means(&dist_mat, &assignments, within_label));
 
         let m0 = if let Some(ref v) = args.manual_start {
             if let Some(sc) = opt_scale {
@@ -131,7 +129,10 @@ pub fn run(args: RefineModelArgs) -> Result<()> {
             None,
         );
         let init_score = network_score(&init_graph, args.score_idx);
-        info!("Initial network score (score_idx={}): {:.6}", args.score_idx, init_score);
+        info!(
+            "Initial network score (score_idx={}): {:.6}",
+            args.score_idx, init_score
+        );
     }
 
     // Run the refinement in search space (normalised for DBSCAN, raw otherwise).
@@ -149,13 +150,11 @@ pub fn run(args: RefineModelArgs) -> Result<()> {
             threshold_iterate_1d(&search_dist_mat, &mean0, &mean1, 1, args.score_idx)?
         }
         "unconstrained" => {
-            warn!(
-                "unconstrained mode is O(400 × N²); consider 1D modes for large datasets"
-            );
+            warn!("unconstrained mode is O(400 × N²); consider 1D modes for large datasets");
             info!("Refining with 2D unconstrained grid search");
             threshold_iterate_2d(&search_dist_mat, args.score_idx)?
         }
-        other => anyhow::bail!(
+        other => bail!(
             "Unknown --indiv-refine mode: '{other}'. \
              Supported: both, core, accessory, unconstrained"
         ),
@@ -200,10 +199,7 @@ pub fn run(args: RefineModelArgs) -> Result<()> {
         .iter()
         .filter(|&&a| a == final_within_label)
         .count();
-    info!(
-        "Refined model: {} within-strain pairs",
-        n_final_within
-    );
+    info!("Refined model: {} within-strain pairs", n_final_within);
 
     // Construct and save the network
     let graph = construct_network_from_assignments(
@@ -230,7 +226,10 @@ pub fn run(args: RefineModelArgs) -> Result<()> {
         .values()
         .collect::<std::collections::HashSet<_>>()
         .len();
-    info!("Found {n_clusters} clusters, written to {:?}", clusters_path);
+    info!(
+        "Found {n_clusters} clusters, written to {:?}",
+        clusters_path
+    );
 
     // Select representatives and save rep graph
     let cluster_assignments_str: std::collections::HashMap<String, String> =
@@ -248,17 +247,16 @@ pub fn run(args: RefineModelArgs) -> Result<()> {
     info!("Representative graph saved to {:?}", rep_graph_path);
 
     if !args.no_plot {
-        crate::plot::plot_refine(
-            &dist_mat,
-            &final_assignments,
+        let plot_options = crate::plot::RefinePlotOptions {
             x_max,
             y_max,
             slope,
-            final_within_label,
-            &output.join(&out_name),
-            &format!("Refined model ({})", out_name),
-            &args.python_path,
-        );
+            within_label: final_within_label,
+            out_prefix: &output.join(&out_name),
+            title: &format!("Refined model ({})", out_name),
+            python_path: &args.python_path,
+        };
+        crate::plot::plot_refine(&dist_mat, &final_assignments, &plot_options);
     }
 
     Ok(())

@@ -1,9 +1,21 @@
-use clap::{Args, Parser, Subcommand};
+use clap::{ArgGroup, Args, Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "poppunk", about = "PopPUNK bacterial population genomics tool (Rust)")]
+#[command(
+    name = "poppunk",
+    about = "PopPUNK bacterial population genomics tool (Rust)"
+)]
+#[command(group(ArgGroup::new("logging").args(["verbose", "quiet"]).multiple(false)))]
 pub struct Cli {
+    /// Show progress messages
+    #[arg(short, long, global = true)]
+    pub verbose: bool,
+
+    /// Only show errors
+    #[arg(long, global = true)]
+    pub quiet: bool,
+
     #[command(subcommand)]
     pub command: Command,
 }

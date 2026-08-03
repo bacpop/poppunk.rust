@@ -58,8 +58,14 @@ fn test_assign_smoke() {
         setup.file_exists("assign/assign_clusters.csv"),
         "assign_clusters.csv not created"
     );
-    assert!(setup.file_exists("assign/assign.skm"), "assign.skm not created");
-    assert!(setup.file_exists("assign/assign.skd"), "assign.skd not created");
+    assert!(
+        setup.file_exists("assign/assign.skm"),
+        "assign.skm not created"
+    );
+    assert!(
+        setup.file_exists("assign/assign.skd"),
+        "assign.skd not created"
+    );
 }
 
 /// Integration test: query cluster partition is consistent with the threshold model.
@@ -220,7 +226,10 @@ fn test_assign_stable_smoke() {
         .assert()
         .success();
 
-    assert!(setup.file_exists("assign/assign_stable.csv"), "_stable.csv not created");
+    assert!(
+        setup.file_exists("assign/assign_stable.csv"),
+        "_stable.csv not created"
+    );
     let content = setup.read_file("assign/assign_stable.csv");
     // Header + rows for all samples in the combined graph (reps + queries)
     let n_rows = content.lines().count() - 1;
@@ -229,7 +238,10 @@ fn test_assign_stable_smoke() {
     assert!(n_rows > 0, "stable: no rows in output");
     // All query names should appear
     for (name, _) in QUERIES {
-        assert!(content.contains(name), "query {name} missing from stable output");
+        assert!(
+            content.contains(name),
+            "query {name} missing from stable output"
+        );
     }
 }
 

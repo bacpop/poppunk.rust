@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use assert_fs::TempDir;
 use std::collections::HashMap;
 use std::fs;

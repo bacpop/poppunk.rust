@@ -41,10 +41,22 @@ fn test_fit_model_threshold_smoke() {
         .assert()
         .success();
 
-    assert!(setup.file_exists("model/model_fit.json"), "model_fit.json not created");
-    assert!(setup.file_exists("model/model_graph.json"), "model_graph.json not created");
-    assert!(setup.file_exists("model/model_rep_graph.json"), "model_rep_graph.json not created");
-    assert!(setup.file_exists("model/model_clusters.csv"), "model_clusters.csv not created");
+    assert!(
+        setup.file_exists("model/model_fit.json"),
+        "model_fit.json not created"
+    );
+    assert!(
+        setup.file_exists("model/model_graph.json"),
+        "model_graph.json not created"
+    );
+    assert!(
+        setup.file_exists("model/model_rep_graph.json"),
+        "model_rep_graph.json not created"
+    );
+    assert!(
+        setup.file_exists("model/model_clusters.csv"),
+        "model_clusters.csv not created"
+    );
 }
 
 /// Integration test: threshold cluster partition matches the reference snapshot.
@@ -92,10 +104,22 @@ fn test_fit_model_dbscan_smoke() {
         .assert()
         .success();
 
-    assert!(setup.file_exists("model/model_fit.json"), "model_fit.json not created");
-    assert!(setup.file_exists("model/model_graph.json"), "model_graph.json not created");
-    assert!(setup.file_exists("model/model_rep_graph.json"), "model_rep_graph.json not created");
-    assert!(setup.file_exists("model/model_clusters.csv"), "model_clusters.csv not created");
+    assert!(
+        setup.file_exists("model/model_fit.json"),
+        "model_fit.json not created"
+    );
+    assert!(
+        setup.file_exists("model/model_graph.json"),
+        "model_graph.json not created"
+    );
+    assert!(
+        setup.file_exists("model/model_rep_graph.json"),
+        "model_rep_graph.json not created"
+    );
+    assert!(
+        setup.file_exists("model/model_clusters.csv"),
+        "model_clusters.csv not created"
+    );
 }
 
 /// Integration test: dbscan cluster partition matches the reference snapshot.
@@ -184,7 +208,10 @@ fn test_fit_model_lineage_json_type() {
     let json_str = setup.read_file("model/model_fit.json");
     let val: serde_json::Value = serde_json::from_str(&json_str).expect("JSON parse failed");
     assert_eq!(val["type"].as_str().unwrap_or(""), "lineage");
-    assert!(val["rank_sparse"].is_object(), "rank_sparse missing from JSON");
+    assert!(
+        val["rank_sparse"].is_object(),
+        "rank_sparse missing from JSON"
+    );
 }
 
 /// Partition validity: all 29 samples present in lineage clusters.
@@ -209,8 +236,17 @@ fn test_fit_model_lineage_partition_valid() {
 
     let csv = setup.read_file("model/model_clusters.csv");
     let n_rows = csv.lines().count() - 1; // subtract header
-    assert_eq!(n_rows, SAMPLES.len(), "Expected {} samples in clusters, got {}", SAMPLES.len(), n_rows);
+    assert_eq!(
+        n_rows,
+        SAMPLES.len(),
+        "Expected {} samples in clusters, got {}",
+        SAMPLES.len(),
+        n_rows
+    );
     for (name, _) in SAMPLES {
-        assert!(csv.contains(name), "Sample {name} missing from lineage clusters");
+        assert!(
+            csv.contains(name),
+            "Sample {name} missing from lineage clusters"
+        );
     }
 }
