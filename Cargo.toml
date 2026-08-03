@@ -1,0 +1,5 @@
+[workspace]
+members = [
+    "poppunk",
+]
+resolver = "2"
