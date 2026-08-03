@@ -136,6 +136,62 @@ fn test_assign_clusters() {
     );
 }
 
+/// External nomenclature labels are propagated from reference components to
+/// their assigned queries and written to a separate CSV.
+#[test]
+fn test_assign_external_nomenclature() {
+    let setup = TestSetup::new();
+    build_db_and_model(&setup);
+
+    let qfile = setup.create_sfile("queries.txt", QUERIES);
+    let external_labels = TestSetup::test_data_dir().join("example_external_clusters.csv");
+
+    Command::new(cmd::cargo_bin!("poppunk"))
+        .arg("assign")
+        .arg("--db")
+        .arg(setup.tmp_path("db"))
+        .arg("--query")
+        .arg(&qfile)
+        .arg("--output")
+        .arg(setup.tmp_path("assign"))
+        .arg("--model-dir")
+        .arg(setup.tmp_path("model"))
+        .arg("--external-nomenclature")
+        .arg(&external_labels)
+        .assert()
+        .success();
+
+    let output = setup.read_file("assign/assign_external_clusters.csv");
+    let mut rows = output.lines();
+    assert_eq!(rows.next(), Some("Taxon,Cluster"));
+
+    let allowed_labels: std::collections::HashSet<&str> = ["CLUSTER1", "CLUSTER2"]
+        .into_iter()
+        .collect();
+    let mut query_label = None;
+    for row in rows {
+        let (name, labels) = row
+            .split_once(',')
+            .expect("external-cluster row must contain a taxon and labels");
+        assert!(!labels.is_empty(), "external labels must not be empty");
+        assert!(
+            labels.split(';').all(|label| allowed_labels.contains(label)),
+            "unexpected external labels for {name}: {labels}"
+        );
+        if name == "12673_8_43" {
+            query_label = Some(labels);
+        }
+    }
+
+    assert!(
+        query_label
+            .expect("assigned query missing from external-cluster output")
+            .split(';')
+            .any(|label| label == "CLUSTER1"),
+        "query did not inherit its reference component's external label"
+    );
+}
+
 // ── Serial mode ─────────────────────────────────────────────────────────────
 
 /// Serial mode: exits 0 and writes _clusters.csv with 5 query rows.

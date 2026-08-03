@@ -5,46 +5,46 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// 29 reference samples from test/references.txt (name, filename)
+/// 29 reference samples backed by compressed FASTA fixtures (name, filename).
 pub const SAMPLES: &[(&str, &str)] = &[
-    ("12754_4#89_partial", "12754_4#89.partial.contigs_velvet.fa"),
-    ("12673_8#43", "12673_8#43.contigs_velvet.fa"),
-    ("19183_4#69", "19183_4#69.contigs_velvet.fa"),
-    ("12754_5#76", "12754_5#76.contigs_velvet.fa"),
-    ("12754_5#57", "12754_5#57.contigs_velvet.fa"),
-    ("19183_4#59", "19183_4#59.contigs_velvet.fa"),
-    ("19183_4#63", "19183_4#63.contigs_velvet.fa"),
-    ("12754_4#77", "12754_4#77.contigs_velvet.fa"),
-    ("19183_4#55", "19183_4#55.contigs_velvet.fa"),
-    ("12754_4#85", "12754_4#85.contigs_velvet.fa"),
-    ("12754_4#71", "12754_4#71.contigs_velvet.fa"),
-    ("19183_4#57", "19183_4#57.contigs_velvet.fa"),
-    ("19183_4#48", "19183_4#48.contigs_velvet.fa"),
-    ("12754_5#88", "12754_5#88.contigs_velvet.fa"),
-    ("19183_4#67", "19183_4#67.contigs_velvet.fa"),
-    ("12754_5#16", "12754_5#16.contigs_velvet.fa"),
-    ("12754_5#37", "12754_5#37.contigs_velvet.fa"),
-    ("12673_8#24", "12673_8#24.contigs_velvet.fa"),
-    ("12754_4#79", "12754_4#79.contigs_velvet.fa"),
-    ("19183_4#66", "19183_4#66.contigs_velvet.fa"),
-    ("12754_5#73", "12754_5#73.contigs_velvet.fa"),
-    ("12754_5#78", "12754_5#78.contigs_velvet.fa"),
-    ("19183_4#54", "19183_4#54.contigs_velvet.fa"),
-    ("12754_5#71", "12754_5#71.contigs_velvet.fa"),
-    ("12754_5#55", "12754_5#55.contigs_velvet.fa"),
-    ("19183_4#61", "19183_4#61.contigs_velvet.fa"),
-    ("12673_8#34", "12673_8#34.contigs_velvet.fa"),
-    ("19183_4#70", "19183_4#70.contigs_velvet.fa"),
-    ("12754_4#89", "12754_4#89.contigs_velvet.fa"),
+    ("12754_4#89_partial", "12754_4#89.partial.contigs_velvet.fa.bz2"),
+    ("12673_8#43", "12673_8#43.contigs_velvet.fa.bz2"),
+    ("19183_4#69", "19183_4#69.contigs_velvet.fa.bz2"),
+    ("12754_5#76", "12754_5#76.contigs_velvet.fa.bz2"),
+    ("12754_5#57", "12754_5#57.contigs_velvet.fa.bz2"),
+    ("19183_4#59", "19183_4#59.contigs_velvet.fa.bz2"),
+    ("19183_4#63", "19183_4#63.contigs_velvet.fa.bz2"),
+    ("12754_4#77", "12754_4#77.contigs_velvet.fa.bz2"),
+    ("19183_4#55", "19183_4#55.contigs_velvet.fa.bz2"),
+    ("12754_4#85", "12754_4#85.contigs_velvet.fa.bz2"),
+    ("12754_4#71", "12754_4#71.contigs_velvet.fa.bz2"),
+    ("19183_4#57", "19183_4#57.contigs_velvet.fa.bz2"),
+    ("19183_4#48", "19183_4#48.contigs_velvet.fa.bz2"),
+    ("12754_5#88", "12754_5#88.contigs_velvet.fa.bz2"),
+    ("19183_4#67", "19183_4#67.contigs_velvet.fa.bz2"),
+    ("12754_5#16", "12754_5#16.contigs_velvet.fa.bz2"),
+    ("12754_5#37", "12754_5#37.contigs_velvet.fa.bz2"),
+    ("12673_8#24", "12673_8#24.contigs_velvet.fa.bz2"),
+    ("12754_4#79", "12754_4#79.contigs_velvet.fa.bz2"),
+    ("19183_4#66", "19183_4#66.contigs_velvet.fa.bz2"),
+    ("12754_5#73", "12754_5#73.contigs_velvet.fa.bz2"),
+    ("12754_5#78", "12754_5#78.contigs_velvet.fa.bz2"),
+    ("19183_4#54", "19183_4#54.contigs_velvet.fa.bz2"),
+    ("12754_5#71", "12754_5#71.contigs_velvet.fa.bz2"),
+    ("12754_5#55", "12754_5#55.contigs_velvet.fa.bz2"),
+    ("19183_4#61", "19183_4#61.contigs_velvet.fa.bz2"),
+    ("12673_8#34", "12673_8#34.contigs_velvet.fa.bz2"),
+    ("19183_4#70", "19183_4#70.contigs_velvet.fa.bz2"),
+    ("12754_4#89", "12754_4#89.contigs_velvet.fa.bz2"),
 ];
 
-/// 5 query samples from test/some_queries.txt (underscore names, same FASTAs as refs)
+/// 5 query samples (underscore names, reusing the reference FASTA fixtures).
 pub const QUERIES: &[(&str, &str)] = &[
-    ("12673_8_43", "12673_8#43.contigs_velvet.fa"),
-    ("19183_4_69", "19183_4#69.contigs_velvet.fa"),
-    ("12754_5_76", "12754_5#76.contigs_velvet.fa"),
-    ("12754_5_57", "12754_5#57.contigs_velvet.fa"),
-    ("19183_4_59", "19183_4#59.contigs_velvet.fa"),
+    ("12673_8_43", "12673_8#43.contigs_velvet.fa.bz2"),
+    ("19183_4_69", "19183_4#69.contigs_velvet.fa.bz2"),
+    ("12754_5_76", "12754_5#76.contigs_velvet.fa.bz2"),
+    ("12754_5_57", "12754_5#57.contigs_velvet.fa.bz2"),
+    ("19183_4_59", "19183_4#59.contigs_velvet.fa.bz2"),
 ];
 
 pub struct TestSetup {
@@ -58,14 +58,9 @@ impl TestSetup {
         }
     }
 
-    /// Absolute path to the test FASTA directory (PopPUNK/test/).
+    /// Absolute path to this crate's checked-in compressed FASTA fixtures.
     pub fn test_data_dir() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap() // rust/
-            .parent()
-            .unwrap() // PopPUNK/
-            .join("test")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("test")
     }
 
     /// Absolute path to the reference snapshot directory.

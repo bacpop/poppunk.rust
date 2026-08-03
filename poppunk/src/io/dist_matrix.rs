@@ -3,6 +3,10 @@
 //! Format: `<prefix>.dists/` directory
 //!   - `metadata.json`: {"ref_names": [...], "query_names": [...], "is_self": true, "n_pairs": N}
 //!   - `distances.bin`: raw little-endian f32, row-major, shape (n_pairs, 2)
+//!
+//! Cross-distance matrices are reference-outer and query-inner, matching
+//! sketchlib. This new repository has no legacy query-outer `.dists` files;
+//! supporting or detecting that retired layout is intentionally out of scope.
 
 use anyhow::{Context, Result};
 use ndarray::Array2;
