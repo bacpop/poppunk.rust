@@ -231,11 +231,14 @@ fn write_phylip(dist_mat: &DistanceMatrix, path: &std::path::Path) -> Result<()>
         square[j][i] = d;
     }
 
+    // Relaxed PHYLIP: full, untruncated names. Standard PHYLIP pads/truncates
+    // names to 10 characters, which silently collides on the 11-12 character
+    // accessions used by common sample naming schemes (e.g. ENA/NCBI BioSample
+    // accessions such as SAMEA1020170, SAMN02840749). rapidnj and most modern
+    // NJ tools accept the relaxed (whitespace-delimited, unpadded name) form.
     for (i, name) in names.iter().enumerate() {
-        // PHYLIP name: pad or truncate to 10 chars
-        let padded = format!("{:<10}", &name[..name.len().min(10)]);
         let row: Vec<String> = square[i].iter().map(|v| format!("{:.6}", v)).collect();
-        writeln!(f, "{} {}", padded, row.join("  "))?;
+        writeln!(f, "{} {}", name, row.join("  "))?;
     }
     Ok(())
 }
